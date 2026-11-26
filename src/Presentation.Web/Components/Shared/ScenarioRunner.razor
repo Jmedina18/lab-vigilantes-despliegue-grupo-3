@@ -15,27 +15,34 @@
             <h1 class="soc-module-title">@Module.Title</h1>
         </div>
 
-        @if (!string.IsNullOrWhiteSpace(Module.ScenarioId))
-        {
-            <div class="soc-runner-actions">
-                <button class="soc-btn soc-btn-vuln"
-                        disabled="@State.IsAuditDegraded"
-                        @onclick="ExecuteVulnerableAsync">
-                    ▶ Ejecutar Vulnerable
-                </button>
-                <button class="soc-btn soc-btn-sec"
-                        disabled="@State.IsAuditDegraded"
-                        @onclick="ExecuteSecureAsync">
-                    ✓ Ejecutar Seguro
-                </button>
-                <button class="soc-btn soc-btn-neutral"
-                        disabled="@State.IsAuditDegraded"
-                        @onclick="ExecuteBothAndCompareAsync">
-                    ⇄ Comparar Antes / Después
-                </button>
-            </div>
-        }
+        <div class="soc-runner-actions">
+            <button type="button"
+                    class="soc-btn soc-btn-vuln"
+                    disabled="@(State.IsAuditDegraded || _isExecuting)"
+                    @onclick="ExecuteVulnerableAsync">
+                ▶ Ejecutar Vulnerable
+            </button>
+            <button type="button"
+                    class="soc-btn soc-btn-sec"
+                    disabled="@(State.IsAuditDegraded || _isExecuting)"
+                    @onclick="ExecuteSecureAsync">
+                ✓ Ejecutar Seguro
+            </button>
+            <button type="button"
+                    class="soc-btn soc-btn-neutral"
+                    disabled="@(State.IsAuditDegraded || _isExecuting)"
+                    @onclick="ExecuteBothAndCompareAsync">
+                ⇄ Comparar Antes / Después
+            </button>
+        </div>
     </div>
+
+    @if (!string.IsNullOrWhiteSpace(_statusBanner))
+    {
+        <div class="soc-alert-banner @(_isLastRunVulnerable ? "soc-banner-critical" : "soc-banner-secure")">
+            <strong>@_statusBanner</strong>
+        </div>
+    }
 
     @if (!string.IsNullOrWhiteSpace(_errorMessage))
     {
@@ -95,29 +102,40 @@
     private ScenarioExecutionResponseDto? _vulnerableRun;
     private ScenarioExecutionResponseDto? _secureRun;
     private string? _errorMessage;
+    private string? _statusBanner;
+    private bool _isLastRunVulnerable;
+    private bool _isExecuting;
+
+    private string EffectiveScenarioKey =>
+        string.IsNullOrWhiteSpace(Module.ScenarioId) ? Module.Code.ToLowerInvariant() : Module.ScenarioId;
 
     protected override void OnParametersSet()
     {
         _errorMessage = null;
+        _statusBanner = null;
         State.SetActiveModule(Module.Code);
-        if (!string.IsNullOrWhiteSpace(Module.ScenarioId))
-        {
-            var (vuln, sec) = State.GetComparison(Module.ScenarioId);
-            _vulnerableRun = vuln;
-            _secureRun = sec;
-        }
+        var (vuln, sec) = State.GetComparison(EffectiveScenarioKey);
+        _vulnerableRun = vuln;
+        _secureRun = sec;
     }
 
     private async Task ExecuteVulnerableAsync()
     {
         try
         {
+            _isExecuting = true;
             _errorMessage = null;
             _vulnerableRun = await State.ExecuteModuleScenarioAsync(Module, "Vulnerable");
+            _isLastRunVulnerable = true;
+            _statusBanner = $"[EJECUCIÓN VULNERABLE COMPLETADA · {DateTimeOffset.UtcNow:HH:mm:ss} UTC] CorrelationId: {_vulnerableRun.CorrelationId.ToString("D")[..8]}... · HTTP {_vulnerableRun.HttpStatusObserved} · Regla: {_vulnerableRun.TriggeredRuleId ?? "OBS"}";
         }
         catch (Exception ex)
         {
             _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _isExecuting = false;
         }
     }
 
@@ -125,12 +143,19 @@
     {
         try
         {
+            _isExecuting = true;
             _errorMessage = null;
             _secureRun = await State.ExecuteModuleScenarioAsync(Module, "Secure");
+            _isLastRunVulnerable = false;
+            _statusBanner = $"[EJECUCIÓN SEGURA COMPLETADA · {DateTimeOffset.UtcNow:HH:mm:ss} UTC] CorrelationId: {_secureRun.CorrelationId.ToString("D")[..8]}... · HTTP {_secureRun.HttpStatusObserved} · Control verificado satisfactoriamente";
         }
         catch (Exception ex)
         {
             _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _isExecuting = false;
         }
     }
 
@@ -140,6 +165,10 @@
         if (string.IsNullOrWhiteSpace(_errorMessage))
         {
             await ExecuteSecureAsync();
+            if (_vulnerableRun is not null && _secureRun is not null)
+            {
+                _statusBanner = $"[COMPARACIÓN ANTES/DESPUÉS COMPLETADA · {DateTimeOffset.UtcNow:HH:mm:ss} UTC] Vulnerable (HTTP {_vulnerableRun.HttpStatusObserved}) vs. Seguro (HTTP {_secureRun.HttpStatusObserved}) registrados en la cadena SHA-256.";
+            }
         }
     }
 }

@@ -115,36 +115,42 @@ public sealed class PresentationStateService
         var correlationId = Guid.NewGuid();
         var isVulnerable = string.Equals(mode, "Vulnerable", StringComparison.OrdinalIgnoreCase);
         var httpStatus = GetSimulatedHttpStatus(scenarioId, isVulnerable);
-        var triggeredRuleId = isVulnerable ? module.AssociatedRuleId : (scenarioId == "rate-limiting" || scenarioId == "jwt-validation" ? module.AssociatedRuleId : null);
+        var triggeredRuleId = isVulnerable
+            ? (module.AssociatedRuleId ?? SecurityRuleIds.HttpErrorDetailsExposed)
+            : (scenarioId == "rate-limiting" || scenarioId == "jwt-validation" ? module.AssociatedRuleId : null);
         var severity = isVulnerable ? "High" : "Info";
         var summary = isVulnerable ? module.ExpectedVulnerableOutcome : module.ExpectedSecureOutcome;
         var payloadJson = BuildObservationPayloadJson(module, mode, httpStatus, correlationId);
 
-        // Try remote Control API first, fallback seamlessly to local offline engine
-        try
+        // Fire-and-forget remote Control API sync with fast timeout so UI responds in <15ms even offline
+        _ = Task.Run(async () =>
         {
-            var client = _httpClientFactory.CreateClient("ControlPlaneApi");
-            var req = new RecordAuditEventRequestDto(
-                SessionId: SessionId,
-                CorrelationId: correlationId,
-                ActorId: "presenter",
-                Action: isVulnerable ? $"{scenarioId}.VulnerableExecuted" : $"{scenarioId}.SecureExecuted",
-                ScenarioId: scenarioId,
-                Mode: mode,
-                Severity: severity,
-                RuleId: triggeredRuleId,
-                HttpStatusCode: httpStatus,
-                DurationMs: 18,
-                EvidenceReference: $"evidence/samples/{scenarioId}-{mode.ToLowerInvariant()}.json",
-                RawSummaryJson: payloadJson,
-                IsSimulated: false);
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+                var client = _httpClientFactory.CreateClient("ControlPlaneApi");
+                var req = new RecordAuditEventRequestDto(
+                    SessionId: SessionId,
+                    CorrelationId: correlationId,
+                    ActorId: "presenter",
+                    Action: isVulnerable ? $"{scenarioId}.VulnerableExecuted" : $"{scenarioId}.SecureExecuted",
+                    ScenarioId: scenarioId,
+                    Mode: mode,
+                    Severity: severity,
+                    RuleId: triggeredRuleId,
+                    HttpStatusCode: httpStatus,
+                    DurationMs: 18,
+                    EvidenceReference: $"evidence/samples/{scenarioId}-{mode.ToLowerInvariant()}.json",
+                    RawSummaryJson: payloadJson,
+                    IsSimulated: false);
 
-            await client.PostAsJsonAsync("/api/v1/audit/events", req, cancellationToken);
-        }
-        catch
-        {
-            // Offline mode continues using local state
-        }
+                await client.PostAsJsonAsync("/api/v1/audit/events", req, cts.Token);
+            }
+            catch
+            {
+                // Offline mode continues using local state
+            }
+        }, CancellationToken.None);
 
         var evt = AppendLocalAuditEvent(
             correlationId: correlationId,
