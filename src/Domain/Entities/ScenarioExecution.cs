@@ -22,6 +22,12 @@ public sealed class ScenarioExecution
     public string? TriggeredRuleId { get; private set; }
     public string? FailureReason { get; private set; }
 
+    private ScenarioExecution()
+    {
+        ScenarioId = string.Empty;
+        IdempotencyKey = string.Empty;
+    }
+
     public ScenarioExecution(
         string scenarioId,
         Guid sessionId,

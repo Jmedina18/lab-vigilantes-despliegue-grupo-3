@@ -20,6 +20,14 @@ public sealed class SecurityAlert
     public string? AcknowledgedBy { get; private set; }
     public DateTimeOffset? AcknowledgedUtc { get; private set; }
 
+    private SecurityAlert()
+    {
+        RuleId = string.Empty;
+        Title = string.Empty;
+        Description = string.Empty;
+        ScenarioId = string.Empty;
+    }
+
     public SecurityAlert(
         string ruleId,
         SecuritySeverity severity,

@@ -11,8 +11,15 @@ public sealed class Evidence
     public DateTimeOffset CreatedAtUtc { get; init; }
     public bool IsSimulated { get; init; }
     public string EvidenceType { get; init; }
-    public string SanitizedPayloadJson { get; init; }
-    public string ArtifactHashSha256 { get; init; }
+    public string SanitizedPayloadJson { get; init; } = "{}";
+    public string ArtifactHashSha256 { get; init; } = string.Empty;
+
+    private Evidence()
+    {
+        Id = string.Empty;
+        ScenarioId = string.Empty;
+        EvidenceType = string.Empty;
+    }
 
     public Evidence(
         string id,

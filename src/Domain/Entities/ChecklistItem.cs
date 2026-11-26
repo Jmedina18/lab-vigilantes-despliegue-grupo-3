@@ -9,6 +9,12 @@ public sealed class ChecklistItem
     public string? VerifiedBy { get; private set; }
     public DateTimeOffset? VerifiedAtUtc { get; private set; }
 
+    private ChecklistItem()
+    {
+        Title = string.Empty;
+        Category = string.Empty;
+    }
+
     public ChecklistItem(int id, string title, string category, bool isCompleted = false)
     {
         if (id is < 1 or > 10)
