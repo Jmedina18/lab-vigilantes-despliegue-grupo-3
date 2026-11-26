@@ -43,13 +43,17 @@ if (app.Environment.IsDevelopment() &&
 // 2. Hardened HTTP Security Headers
 app.Use(async (context, next) =>
 {
+    context.Response.OnStarting(() =>
+    {
+        context.Response.Headers.Server = default;
+        context.Response.Headers.XPoweredBy = default;
+        context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        context.Response.Headers["X-Frame-Options"] = "DENY";
+        context.Response.Headers["Referrer-Policy"] = "no-referrer";
+        context.Response.Headers["Content-Security-Policy"] = "default-src 'self'";
+        return Task.CompletedTask;
+    });
     await next();
-    context.Response.Headers.Server = default;
-    context.Response.Headers.XPoweredBy = default;
-    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-    context.Response.Headers["X-Frame-Options"] = "DENY";
-    context.Response.Headers["Referrer-Policy"] = "no-referrer";
-    context.Response.Headers["Content-Security-Policy"] = "default-src 'self'";
 });
 
 app.UseRateLimiter();
