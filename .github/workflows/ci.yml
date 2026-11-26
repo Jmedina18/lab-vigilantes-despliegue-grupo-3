@@ -1,0 +1,33 @@
+name: ci-build-and-test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+# Principio de mínimo privilegio (Blueprint pág. 10 / ADR / MOD-09)
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      # Acciones de terceros fijadas a commit SHA completo de 40 caracteres (mitigación CVE-2025-30066 tj-actions)
+      - name: Checkout repository (SHA pinned)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Setup .NET 10 LTS (SHA pinned)
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Build with warnings as errors
+        run: dotnet build --no-restore -c Release
+
+      - name: Run Unit, Architecture, Integration, and E2E tests
+        run: dotnet test --no-build -c Release --logger "trx;LogFileName=test-results.trx"

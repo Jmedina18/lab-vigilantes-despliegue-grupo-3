@@ -1,0 +1,42 @@
+name: devsecops-security-gates
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+# Permisos mínimos explícitos para GITHUB_TOKEN
+permissions:
+  contents: read
+
+jobs:
+  security-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (SHA pinned)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Setup .NET 10 LTS (SHA pinned)
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: .NET 10 Native NuGet Vulnerability Audit
+        run: dotnet package list --vulnerable --include-transitive
+
+      - name: Verify Zero Real Secrets in Control Plane
+        shell: pwsh
+        run: |
+          $matches = Get-ChildItem -Path src,labs,tests,docs,features -Recurse -File |
+              Select-String -Pattern "sk_live_[A-Za-z0-9]+"
+          if ($matches) {
+              Write-Error "Real live secret pattern detected!"
+              exit 1
+          }
+
+      - name: Validate Docker Compose Isolation Topology
+        run: docker compose --profile vulnerable --profile secure config --quiet

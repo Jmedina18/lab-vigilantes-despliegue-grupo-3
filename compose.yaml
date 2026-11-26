@@ -1,0 +1,145 @@
+# =====================================================================
+# VigilantesDelDespliegue — Docker Compose Topology (Fase 6)
+# Regla de aislamiento (RNF-02 / ADR-002):
+# - Único puerto publicado al host: 127.0.0.1:8080 (Presentation.Web)
+# - PostgreSQL y microservicios internos confinados a redes internal:true
+# - Prohibido usar network_mode: host o montar /var/run/docker.sock
+# =====================================================================
+
+name: vigilantes-del-despliegue
+
+services:
+  presentation-web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+    container_name: vigilantes-presentation-web
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ControlPlaneApi__BaseUrl=http://presentation-api:8080
+    depends_on:
+      presentation-api:
+        condition: service_started
+    networks:
+      - edge-loopback
+      - control-internal
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 512M
+    restart: unless-stopped
+
+  presentation-api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    container_name: vigilantes-presentation-api
+    expose:
+      - "8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - Persistence__UseInMemoryProvider=false
+      - ConnectionStrings__ControlPlanePostgres=Host=postgres-audit;Port=5432;Database=vigilantes_control_db;Username=vigilantes_user;Password=SYNTHETIC_LAB_PG_PASS_FOR_CLASSROOM_ONLY
+    depends_on:
+      postgres-audit:
+        condition: service_healthy
+    networks:
+      - control-internal
+      - demo-vulnerable
+      - demo-secure
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 512M
+    restart: unless-stopped
+
+  postgres-audit:
+    image: postgres:17-alpine
+    container_name: vigilantes-postgres-audit
+    expose:
+      - "5432"
+    environment:
+      - POSTGRES_DB=vigilantes_control_db
+      - POSTGRES_USER=vigilantes_user
+      - POSTGRES_PASSWORD=SYNTHETIC_LAB_PG_PASS_FOR_CLASSROOM_ONLY
+    volumes:
+      - postgres_audit_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vigilantes_user -d vigilantes_control_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - control-internal
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+    restart: unless-stopped
+
+  vulnerable-api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.vulnerable
+    container_name: vigilantes-vulnerable-api
+    profiles: ["vulnerable"]
+    expose:
+      - "8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - Demo__ExposeSwagger=true
+    networks:
+      - demo-vulnerable
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+    restart: "no"
+
+  secure-api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.secure
+    container_name: vigilantes-secure-api
+    profiles: ["secure"]
+    expose:
+      - "8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - Demo__ExposeSwaggerInDev=false
+    secrets:
+      - stripe_key
+    networks:
+      - demo-secure
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+    restart: "no"
+
+networks:
+  edge-loopback:
+    driver: bridge
+  control-internal:
+    driver: bridge
+    internal: true
+  demo-vulnerable:
+    driver: bridge
+    internal: true
+  demo-secure:
+    driver: bridge
+    internal: true
+
+volumes:
+  postgres_audit_data:
+
+secrets:
+  stripe_key:
+    file: ./evidence/fixtures/synthetic_stripe_secret.txt
