@@ -1,0 +1,21 @@
+<div class="soc-code-box @BorderClass">
+    <div class="soc-code-header">
+        <span class="soc-code-title">@Title</span>
+        <span class="soc-code-lang">@Language</span>
+    </div>
+    <pre class="soc-code-pre"><code>@Code</code></pre>
+</div>
+
+@code {
+    [Parameter] public string Title { get; set; } = "Configuración";
+    [Parameter] public string Language { get; set; } = "C# / YAML";
+    [Parameter] public string Code { get; set; } = string.Empty;
+    [Parameter] public string Mode { get; set; } = "neutral";
+
+    private string BorderClass => Mode.ToLowerInvariant() switch
+    {
+        "vulnerable" => "soc-code-vulnerable",
+        "secure" => "soc-code-secure",
+        _ => string.Empty
+    };
+}

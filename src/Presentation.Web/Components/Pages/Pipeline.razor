@@ -1,0 +1,7 @@
+@page "/pipeline"
+@rendermode InteractiveServer
+@inject PresentationStateService State
+
+<PageTitle>MOD-09 Pipeline CI/CD — Vigilantes del Despliegue</PageTitle>
+
+<ScenarioRunner Module="@State.GetModule("MOD-09")" />

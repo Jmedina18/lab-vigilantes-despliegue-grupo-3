@@ -1,0 +1,37 @@
+@using Demo.Contracts
+
+<div class="soc-http-viewer">
+    <div class="soc-http-header">
+        <span>Respuesta Observada (@Mode)</span>
+        @if (Execution is not null)
+        {
+            <span class="soc-http-status @(Execution.HttpStatusObserved is >= 200 and < 300 ? "status-2xx" : "status-err")">
+                HTTP @(Execution.HttpStatusObserved ?? 200) · @(Execution.DurationMs ?? 0) ms
+            </span>
+        }
+    </div>
+    @if (Execution is null)
+    {
+        <div class="soc-http-empty">
+            Sin ejecución registrada en esta sesión. Pulse <strong>Ejecutar (@Mode)</strong> para capturar evidencia en vivo.
+        </div>
+    }
+    else
+    {
+        <div class="soc-http-meta">
+            <span><strong>RunId:</strong> @Execution.RunId.ToString("D")[..8]...</span>
+            <span><strong>CorrelationId:</strong> @Execution.CorrelationId.ToString("D")[..8]...</span>
+            <span><strong>Origen:</strong> @(Execution.IsSimulated ? "Fixture Reproducible Offline (IsSimulated=true)" : "Ejecución Local Controlada (IsSimulated=false)")</span>
+            @if (!string.IsNullOrWhiteSpace(Execution.TriggeredRuleId))
+            {
+                <SecurityBadge Code="@Execution.TriggeredRuleId" Label="REGLA ACTIVADA" Variant="warning" />
+            }
+        </div>
+        <pre class="soc-http-body"><code>@Execution.SanitizedPayloadJson</code></pre>
+    }
+</div>
+
+@code {
+    [Parameter] public string Mode { get; set; } = "Vulnerable";
+    [Parameter] public ScenarioExecutionResponseDto? Execution { get; set; }
+}

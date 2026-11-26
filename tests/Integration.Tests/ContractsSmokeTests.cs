@@ -4,14 +4,16 @@ using Application.Contracts;
 using Demo.Contracts;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Presentation.Api;
 
 namespace Integration.Tests;
 
-public sealed class AuditAndAlertsIntegrationTests : IClassFixture<WebApplicationFactory<Program>>
+[Collection("ControlPlaneApiIntegration")]
+public sealed class AuditAndAlertsIntegrationTests : IClassFixture<WebApplicationFactory<ControlPlaneApiMarker>>
 {
-    private readonly WebApplicationFactory<Program> _factory;
+    private readonly WebApplicationFactory<ControlPlaneApiMarker> _factory;
 
-    public AuditAndAlertsIntegrationTests(WebApplicationFactory<Program> factory)
+    public AuditAndAlertsIntegrationTests(WebApplicationFactory<ControlPlaneApiMarker> factory)
     {
         _factory = factory;
     }

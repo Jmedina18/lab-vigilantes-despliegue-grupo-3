@@ -1,0 +1,43 @@
+<div class="soc-arch-diagram">
+    <div class="soc-arch-plane soc-plane-control">
+        <div class="soc-plane-title">CONTROL PLANE (Entorno Seguro · Loopback 127.0.0.1:8080)</div>
+        <div class="soc-arch-nodes">
+            <div class="soc-arch-node">
+                <strong>Presentation.Web</strong>
+                <span>Blazor Interactive Server (SOC UI + Modo Proyector)</span>
+            </div>
+            <div class="soc-arch-arrow">→ REST /api/v1 + SignalR /hubs/events →</div>
+            <div class="soc-arch-node">
+                <strong>Presentation.Api &amp; Orchestrator</strong>
+                <span>Máquina de Estados · IDemoScenario · RFC 9457</span>
+            </div>
+            <div class="soc-arch-arrow">→ SHA-256 Chain →</div>
+            <div class="soc-arch-node soc-node-db">
+                <strong>PostgreSQL Audit Store</strong>
+                <span>AuditEvents · SecurityAlerts · Checklist · Fail-Closed</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="soc-arch-boundary">
+        ▲ FRONTERA ESTRICTA DE AISLAMIENTO (Cero Comandos Arbitrarios · Solo Estrategias IDemoScenario) ▼
+    </div>
+
+    <div class="soc-arch-plane soc-plane-demo">
+        <div class="soc-plane-title">DEMO PLANE (Redes Internas Docker internal:true · Perfiles Opcionales)</div>
+        <div class="soc-arch-nodes">
+            <div class="soc-arch-node soc-node-vuln">
+                <strong>Vulnerable.Api (Profile: vulnerable)</strong>
+                <span>Stack Trace · Swagger Prod · Sin Rate Limit · JWT Permisivo</span>
+            </div>
+            <div class="soc-arch-node soc-node-sec">
+                <strong>Secure.Api (Profile: secure)</strong>
+                <span>ProblemDetails · Swagger Off · 429 Rate Limit · JWT Estricto · /run/secrets</span>
+            </div>
+            <div class="soc-arch-node">
+                <strong>SyntheticData &amp; Offline Fixtures</strong>
+                <span>sk_test_FAKE_FOR_CLASSROOM_ONLY · Reportes SBOM/Trivy/NuGet</span>
+            </div>
+        </div>
+    </div>
+</div>

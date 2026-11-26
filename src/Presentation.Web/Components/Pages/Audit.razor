@@ -1,0 +1,84 @@
+@page "/audit"
+@rendermode InteractiveServer
+@inject PresentationStateService State
+
+<PageTitle>MOD-11 Auditoría SHA-256 — Vigilantes del Despliegue</PageTitle>
+
+<div class="soc-module-workspace">
+    <div class="soc-module-header">
+        <div>
+            <SecurityBadge Code="MOD-11" Label="OWASP A09:2021 · POSTGRESQL SHA-256 CHAIN" Variant="info" />
+            <h1 class="soc-module-title">Auditoría Inmutable Encadenada y Modo Fail-Closed</h1>
+        </div>
+        <div class="soc-runner-actions">
+            <button class="soc-btn soc-btn-sec" @onclick="VerifyChain">
+                🔍 Verificar Cadena SHA-256
+            </button>
+        </div>
+    </div>
+
+    @if (_integrityReport is not null)
+    {
+        <div class="soc-alert-banner @(_integrityReport.IsValid ? "soc-banner-secure" : "soc-banner-critical")">
+            <strong>@(_integrityReport.IsValid ? "INTEGRIDAD VERIFICADA (VALID):" : "CADENA COMPROMETIDA (SEC-LOG-001):")</strong>
+            @_integrityReport.Summary
+        </div>
+    }
+
+    <div class="soc-card">
+        <h2 class="soc-card-title">Bitácora de Eventos Auditados (Redacción SensitiveDataRedactor Aplicada)</h2>
+        @if (State.GetEvents().Count == 0)
+        {
+            <div class="soc-empty-box">Sin eventos registrados todavía.</div>
+        }
+        else
+        {
+            <div class="soc-table-wrap">
+                <table class="soc-table">
+                    <thead>
+                        <tr>
+                            <th>Seq</th>
+                            <th>UTC</th>
+                            <th>Actor</th>
+                            <th>Acción</th>
+                            <th>Modo</th>
+                            <th>Regla</th>
+                            <th>PreviousHash</th>
+                            <th>RecordHash (SHA-256)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var e in State.GetEvents())
+                        {
+                            <tr>
+                                <td>#@e.SequenceNumber</td>
+                                <td>@e.TimestampUtc.ToString("HH:mm:ss")</td>
+                                <td>@e.ActorId</td>
+                                <td>@e.Action</td>
+                                <td>@e.Mode</td>
+                                <td>@(e.RuleId ?? "—")</td>
+                                <td><code>@(e.PreviousHash.Length > 10 ? e.PreviousHash[..10] + "..." : e.PreviousHash)</code></td>
+                                <td><code>@e.RecordHash[..14]...</code></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private Demo.Contracts.AuditIntegrityReportDto? _integrityReport;
+
+    protected override void OnInitialized()
+    {
+        State.SetActiveModule("MOD-11");
+        _integrityReport = State.VerifyLocalChainIntegrity();
+    }
+
+    private void VerifyChain()
+    {
+        _integrityReport = State.VerifyLocalChainIntegrity();
+    }
+}

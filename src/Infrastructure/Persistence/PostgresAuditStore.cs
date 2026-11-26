@@ -1,4 +1,5 @@
 using Application.Contracts;
+using Application.Services;
 using Domain.Entities;
 using Domain.Enums;
 using Domain.Exceptions;
@@ -174,6 +175,97 @@ public sealed class PostgresAuditStore : IAuditStore
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<ChecklistItem>> GetChecklistItemsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await _appendLock.WaitAsync(cancellationToken);
+        try
+        {
+            await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+            await EnsureChecklistSeededAsync(db, cancellationToken);
+            return await db.ChecklistItems
+                .AsNoTracking()
+                .OrderBy(c => c.Id)
+                .ToListAsync(cancellationToken);
+        }
+        finally
+        {
+            _appendLock.Release();
+        }
+    }
+
+    public async Task<ChecklistItem?> UpdateChecklistItemAsync(
+        int id,
+        bool isCompleted,
+        string actorId,
+        DateTimeOffset timestampUtc,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureAvailable();
+
+        await _appendLock.WaitAsync(cancellationToken);
+        try
+        {
+            EnsureAvailable();
+            await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+            await EnsureChecklistSeededAsync(db, cancellationToken);
+
+            var item = await db.ChecklistItems.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
+            if (item is null)
+            {
+                return null;
+            }
+
+            item.SetCompletion(isCompleted, actorId, timestampUtc);
+            await db.SaveChangesAsync(cancellationToken);
+            return item;
+        }
+        finally
+        {
+            _appendLock.Release();
+        }
+    }
+
+    public async Task<IReadOnlyList<Evidence>> GetEvidencesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        return await db.Evidences
+            .AsNoTracking()
+            .OrderByDescending(e => e.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<Evidence?> GetEvidenceByIdAsync(
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        return await db.Evidences
+            .AsNoTracking()
+            .FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
+    }
+
+    public async Task SaveEvidenceAsync(
+        Evidence evidence,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureAvailable();
+
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var exists = await db.Evidences.AnyAsync(e => e.Id == evidence.Id, cancellationToken);
+        if (exists)
+        {
+            db.Evidences.Update(evidence);
+        }
+        else
+        {
+            db.Evidences.Add(evidence);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task TamperEventForDemonstrationAsync(
         Guid eventId,
         string modifiedAction,
@@ -210,10 +302,38 @@ public sealed class PostgresAuditStore : IAuditStore
 
     public async Task ResetAsync(CancellationToken cancellationToken = default)
     {
-        _simulatedFailure = false;
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
-        db.SecurityAlerts.RemoveRange(db.SecurityAlerts);
-        db.AuditEvents.RemoveRange(db.AuditEvents);
+        await _appendLock.WaitAsync(cancellationToken);
+        try
+        {
+            _simulatedFailure = false;
+            await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+            db.SecurityAlerts.RemoveRange(db.SecurityAlerts);
+            db.AuditEvents.RemoveRange(db.AuditEvents);
+            db.Evidences.RemoveRange(db.Evidences);
+            db.ChecklistItems.RemoveRange(db.ChecklistItems);
+            await db.SaveChangesAsync(cancellationToken);
+            await EnsureChecklistSeededAsync(db, cancellationToken);
+        }
+        finally
+        {
+            _appendLock.Release();
+        }
+    }
+
+    private static async Task EnsureChecklistSeededAsync(
+        ControlPlaneDbContext db,
+        CancellationToken cancellationToken)
+    {
+        if (await db.ChecklistItems.AnyAsync(cancellationToken))
+        {
+            return;
+        }
+
+        foreach (var def in PresentationCurriculumCatalog.GetDefaultChecklistItems())
+        {
+            db.ChecklistItems.Add(new ChecklistItem(def.Id, def.Title, def.Category));
+        }
+
         await db.SaveChangesAsync(cancellationToken);
     }
 

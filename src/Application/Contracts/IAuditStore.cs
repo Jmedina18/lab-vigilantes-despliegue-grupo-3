@@ -48,6 +48,27 @@ public interface IAuditStore
         SecurityAlert alert,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<ChecklistItem>> GetChecklistItemsAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<ChecklistItem?> UpdateChecklistItemAsync(
+        int id,
+        bool isCompleted,
+        string actorId,
+        DateTimeOffset timestampUtc,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<Evidence>> GetEvidencesAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<Evidence?> GetEvidenceByIdAsync(
+        string id,
+        CancellationToken cancellationToken = default);
+
+    Task SaveEvidenceAsync(
+        Evidence evidence,
+        CancellationToken cancellationToken = default);
+
     Task TamperEventForDemonstrationAsync(
         Guid eventId,
         string modifiedAction,

@@ -1,0 +1,7 @@
+@page "/dependencies"
+@rendermode InteractiveServer
+@inject PresentationStateService State
+
+<PageTitle>MOD-07 Dependencias y SBOM — Vigilantes del Despliegue</PageTitle>
+
+<ScenarioRunner Module="@State.GetModule("MOD-07")" />

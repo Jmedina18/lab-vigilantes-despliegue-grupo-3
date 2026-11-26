@@ -1,0 +1,61 @@
+@using Demo.Contracts
+@using Presentation.Web.Services
+@implements IDisposable
+@inject PresentationStateService State
+
+<div class="soc-live-console">
+    <div class="soc-console-header">
+        <div class="soc-console-title">
+            <span class="soc-pulse-dot @(State.IsAuditDegraded ? "dot-red" : "dot-green")"></span>
+            <strong>EVENTOS EN TIEMPO REAL (SignalR / PostgreSQL SHA-256 Chain)</strong>
+        </div>
+        <div class="soc-console-stats">
+            <span>Eventos: <strong>@Events.Count</strong></span>
+            <span>Alertas Activas: <strong>@ActiveAlertsCount</strong></span>
+            <span>Estado Writer: <strong>@(State.IsAuditDegraded ? "AUDIT DEGRADED (FAIL-CLOSED)" : "HEALTHY")</strong></span>
+        </div>
+    </div>
+    <div class="soc-console-stream">
+        @if (Events.Count == 0)
+        {
+            <div class="soc-console-line soc-line-muted">
+                [READY] Consola de observabilidad inicializada. Ejecute cualquier escenario para observar eventos auditados y hashes SHA-256 en tiempo real.
+            </div>
+        }
+        else
+        {
+            @foreach (var evt in Events.Take(5))
+            {
+                <div class="soc-console-line">
+                    <span class="soc-log-time">@evt.TimestampUtc.ToString("HH:mm:ss")</span>
+                    <span class="soc-log-seq">#@evt.SequenceNumber</span>
+                    <span class="soc-log-sev sev-@evt.Severity.ToLowerInvariant()">@evt.Severity.ToUpperInvariant()</span>
+                    @if (!string.IsNullOrWhiteSpace(evt.RuleId))
+                    {
+                        <span class="soc-log-rule">[@evt.RuleId]</span>
+                    }
+                    <span class="soc-log-action">@evt.Action (@evt.Mode)</span>
+                    <span class="soc-log-corr">Corr: @evt.CorrelationId.ToString("D")[..8]...</span>
+                    <span class="soc-log-hash">SHA256: @evt.RecordHash[..12]...</span>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    private IReadOnlyList<AuditEventDto> Events => State.GetEvents();
+    private int ActiveAlertsCount => State.GetAlerts().Count(a => a.Status == "Active");
+
+    protected override void OnInitialized()
+    {
+        State.OnStateChanged += HandleStateChanged;
+    }
+
+    private void HandleStateChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        State.OnStateChanged -= HandleStateChanged;
+    }
+}

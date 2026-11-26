@@ -1,6 +1,7 @@
 using Application.Contracts;
 using Application.Services;
 using Infrastructure.Persistence;
+using Infrastructure.Scenarios;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,6 +34,13 @@ public static class DependencyInjection
 
         services.AddSingleton<IAuditStore, PostgresAuditStore>();
         services.AddSingleton<AuditPipelineService>();
+
+        foreach (var scenario in BuiltInDemoScenarios.CreateAll())
+        {
+            services.AddSingleton<IDemoScenario>(scenario);
+        }
+
+        services.AddSingleton<ScenarioOrchestrator>();
         return services;
     }
 }

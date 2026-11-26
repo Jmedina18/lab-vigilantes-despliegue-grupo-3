@@ -1,0 +1,51 @@
+@using Demo.Contracts
+@using Presentation.Web.Services
+@implements IDisposable
+@inject PresentationStateService State
+
+<div class="soc-evidence-viewer">
+    @if (Evidences.Count == 0)
+    {
+        <div class="soc-empty-box">
+            Aún no se han generado artefactos dinámicos en esta sesión. Los reportes base congelados en <code>evidence/samples/</code> están disponibles 100% offline.
+        </div>
+    }
+    else
+    {
+        <div class="soc-evidence-grid">
+            @foreach (var ev in Evidences)
+            {
+                <div class="soc-card">
+                    <div class="soc-case-header">
+                        <strong>@ev.Id</strong>
+                        <SecurityBadge Code="@ev.Mode.ToUpperInvariant()"
+                                       Label="@(ev.IsSimulated ? "SIMULADO (HISTÓRICO)" : "REAL (EJECUCIÓN LOCAL)")"
+                                       Variant="@(ev.Mode == "Secure" ? "secure" : "warning")" />
+                    </div>
+                    <div class="soc-http-meta">
+                        <span><strong>Escenario:</strong> @ev.ScenarioId</span>
+                        <span><strong>SHA-256:</strong> @ev.ArtifactHashSha256[..16]...</span>
+                        <span><strong>CorrelationId:</strong> @ev.CorrelationId.ToString("D")[..8]...</span>
+                    </div>
+                    <pre class="soc-http-body"><code>@ev.SanitizedPayloadJson</code></pre>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<EvidenceDto> Evidences => State.GetEvidences();
+
+    protected override void OnInitialized()
+    {
+        State.OnStateChanged += HandleStateChanged;
+    }
+
+    private void HandleStateChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        State.OnStateChanged -= HandleStateChanged;
+    }
+}

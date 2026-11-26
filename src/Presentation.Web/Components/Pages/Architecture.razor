@@ -1,0 +1,8 @@
+@page "/architecture"
+@rendermode InteractiveServer
+@inject PresentationStateService State
+
+<PageTitle>MOD-01 Arquitectura — Vigilantes del Despliegue</PageTitle>
+
+<ArchitectureDiagram />
+<ScenarioRunner Module="@State.GetModule("MOD-01")" />

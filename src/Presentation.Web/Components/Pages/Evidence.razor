@@ -1,0 +1,22 @@
+@page "/evidence"
+@rendermode InteractiveServer
+@inject PresentationStateService State
+
+<PageTitle>MOD-13 Evidencias Sanitizadas — Vigilantes del Despliegue</PageTitle>
+
+<div class="soc-module-workspace">
+    <div class="soc-module-header">
+        <div>
+            <SecurityBadge Code="MOD-13" Label="VERIFIABLE ARTIFACTS · ZERO SECRETS / ZERO PII" Variant="secure" />
+            <h1 class="soc-module-title">Artefactos de Evidencia Sanitizada (Modo Offline Capable)</h1>
+        </div>
+    </div>
+    <EvidenceViewer />
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        State.SetActiveModule("MOD-13");
+    }
+}

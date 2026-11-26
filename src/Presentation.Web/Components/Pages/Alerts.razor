@@ -1,0 +1,22 @@
+@page "/alerts"
+@rendermode InteractiveServer
+@inject PresentationStateService State
+
+<PageTitle>MOD-12 Centro de Alertas — Vigilantes del Despliegue</PageTitle>
+
+<div class="soc-module-workspace">
+    <div class="soc-module-header">
+        <div>
+            <SecurityBadge Code="MOD-12" Label="DETERMINISTIC RULE ENGINE &amp; DEDUPLICATION" Variant="warning" />
+            <h1 class="soc-module-title">Centro de Alertas de Seguridad (Deduplicación 30s)</h1>
+        </div>
+    </div>
+    <AlertPanel />
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        State.SetActiveModule("MOD-12");
+    }
+}

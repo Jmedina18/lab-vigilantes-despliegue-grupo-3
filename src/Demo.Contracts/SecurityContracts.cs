@@ -15,6 +15,38 @@ public static class SecurityRuleIds
     public const string AuditIntegrityOrWriterDegraded = "SEC-LOG-001";
 }
 
+public sealed record RealWorldCaseStudyDto(
+    string IncidentTitle,
+    string Year,
+    string TechnicalFailure,
+    string DetectionMethod,
+    string ConfirmedImpact,
+    string PotentialBlastRadius,
+    string ArchitecturalLesson);
+
+public sealed record PresentationModuleDto(
+    string Id,
+    string Code,
+    string Title,
+    string Route,
+    string OwaspCategory,
+    string? ScenarioId,
+    string? AssociatedRuleId,
+    string TheorySummary,
+    string VulnerableConfigurationSnippet,
+    string SecureConfigurationSnippet,
+    string ExpectedVulnerableOutcome,
+    string ExpectedSecureOutcome,
+    string KeyTakeaway,
+    RealWorldCaseStudyDto CaseStudy);
+
+public sealed record ScenarioSummaryDto(
+    string Id,
+    string Name,
+    string ModuleId,
+    string Status,
+    string AssociatedRuleId);
+
 public sealed record StartExecutionRequestDto(
     string ScenarioId,
     string Mode,
@@ -30,7 +62,9 @@ public sealed record ScenarioExecutionResponseDto(
     long? DurationMs,
     bool IsSimulated,
     string? EvidenceId,
-    string? TriggeredRuleId);
+    string? TriggeredRuleId,
+    string? ObservationSummary = null,
+    string? SanitizedPayloadJson = null);
 
 public sealed record AuditEventDto(
     Guid Id,
@@ -95,6 +129,38 @@ public sealed record SecurityAlertDto(
 public sealed record AcknowledgeAlertRequestDto(
     string ActorId,
     Guid? SessionId);
+
+public sealed record EvidenceDto(
+    string Id,
+    string ScenarioId,
+    string Mode,
+    Guid CorrelationId,
+    DateTimeOffset CreatedAtUtc,
+    bool IsSimulated,
+    string EvidenceType,
+    string SanitizedPayloadJson,
+    string ArtifactHashSha256);
+
+public sealed record ChecklistItemDto(
+    int Id,
+    string Title,
+    string Category,
+    bool IsCompleted,
+    string? VerifiedBy,
+    DateTimeOffset? VerifiedAtUtc);
+
+public sealed record UpdateChecklistItemRequestDto(
+    bool IsCompleted,
+    string? ActorId = "presenter");
+
+public sealed record ResetLabRequestDto(
+    string? ScenarioId = null,
+    string? ActorId = "presenter");
+
+public sealed record ResetLabResponseDto(
+    string Status,
+    DateTimeOffset ResetTimestampUtc,
+    Guid CorrelationId);
 
 public sealed record LiveSecurityEventNotificationDto(
     string Type,

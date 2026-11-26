@@ -1,0 +1,11 @@
+{
+  "tool": "Trivy Container & Filesystem Scanner",
+  "target": "vigilantes-control-plane:net10.0",
+  "isSimulated": true,
+  "os": "debian-12-slim / mcr.microsoft.com/dotnet/aspnet:10.0",
+  "nonRootUserVerified": true,
+  "criticalVulnerabilities": 0,
+  "highVulnerabilities": 0,
+  "secretScanFindingsInControlPlane": 0,
+  "status": "PASS"
+}

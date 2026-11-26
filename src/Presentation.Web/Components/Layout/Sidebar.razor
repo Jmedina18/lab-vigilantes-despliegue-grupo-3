@@ -1,0 +1,31 @@
+@using Demo.Contracts
+@using Presentation.Web.Services
+@implements IDisposable
+@inject PresentationStateService State
+
+<aside class="soc-sidebar">
+    <div class="soc-sidebar-section">NARRATIVA DE EXPOSICIÓN</div>
+    <nav class="soc-nav-list">
+        @foreach (var mod in State.GetModules())
+        {
+            <NavLink class="soc-nav-link" href="@mod.Route" Match="NavLinkMatch.All">
+                <span class="soc-nav-code">@mod.Code</span>
+                <span class="soc-nav-title">@mod.Title</span>
+            </NavLink>
+        }
+    </nav>
+</aside>
+
+@code {
+    protected override void OnInitialized()
+    {
+        State.OnStateChanged += HandleStateChanged;
+    }
+
+    private void HandleStateChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        State.OnStateChanged -= HandleStateChanged;
+    }
+}
