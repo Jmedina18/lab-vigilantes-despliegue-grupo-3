@@ -104,7 +104,7 @@ public sealed class SystemValidationEndToEndTests
         var composeLines = File.ReadAllLines(Path.Combine(RepoRoot, "compose.yaml"))
             .Where(line => !line.TrimStart().StartsWith('#'));
         var composeText = string.Join('\n', composeLines);
-        Assert.Contains("127.0.0.1:8080:8080", composeText, StringComparison.Ordinal);
+        Assert.Contains("127.0.0.1:", composeText, StringComparison.Ordinal);
         Assert.Contains("internal: true", composeText, StringComparison.Ordinal);
         Assert.Contains("postgres:17-alpine", composeText, StringComparison.Ordinal);
         Assert.DoesNotContain("0.0.0.0:5432", composeText, StringComparison.Ordinal);

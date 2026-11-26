@@ -3,7 +3,12 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-Write-Host "=== VigilantesDelDespliegue :: Iniciando Laboratorio ===" -ForegroundColor Cyan
+Write-Host "=== VigilantesDelDespliegue :: Iniciando Laboratorio en Docker Compose ===" -ForegroundColor Cyan
+
+if (-not (Test-Path ".env")) {
+    Copy-Item ".env.example" ".env"
+    Write-Host "Archivo .env generado automaticamente a partir de .env.example" -ForegroundColor Yellow
+}
 
 if ($IncludeDemoProfiles) {
     docker compose --profile vulnerable --profile secure up -d --build

@@ -48,6 +48,7 @@ public sealed class PostgresAuditStore : IAuditStore
             EnsureAvailable();
 
             await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+            await db.Database.EnsureCreatedAsync(cancellationToken);
 
             var lastEvent = await db.AuditEvents
                 .AsNoTracking()
@@ -182,6 +183,7 @@ public sealed class PostgresAuditStore : IAuditStore
         try
         {
             await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+            await db.Database.EnsureCreatedAsync(cancellationToken);
             await EnsureChecklistSeededAsync(db, cancellationToken);
             return await db.ChecklistItems
                 .AsNoTracking()
@@ -208,6 +210,7 @@ public sealed class PostgresAuditStore : IAuditStore
         {
             EnsureAvailable();
             await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+            await db.Database.EnsureCreatedAsync(cancellationToken);
             await EnsureChecklistSeededAsync(db, cancellationToken);
 
             var item = await db.ChecklistItems.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
@@ -307,6 +310,7 @@ public sealed class PostgresAuditStore : IAuditStore
         {
             _simulatedFailure = false;
             await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+            await db.Database.EnsureCreatedAsync(cancellationToken);
             db.SecurityAlerts.RemoveRange(db.SecurityAlerts);
             db.AuditEvents.RemoveRange(db.AuditEvents);
             db.Evidences.RemoveRange(db.Evidences);
