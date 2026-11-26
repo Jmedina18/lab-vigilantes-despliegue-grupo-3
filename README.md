@@ -39,7 +39,7 @@ Este repositorio implementa una presentación viva tipo **Centro de Operaciones 
 - [x] **F03** — Auditoría y alertas (PostgreSQL + SignalR)
 - [x] **F04** — Frontend y presentación
 - [x] **F05** — Laboratorios de seguridad
-- [ ] **F06** — Docker e infraestructura
-- [ ] **F07** — DevSecOps y CI/CD
-- [ ] **F08** — Pruebas integrales
-- [ ] **F09** — Preparación de exposición
+- [x] **F06** — Docker e infraestructura
+- [x] **F07** — DevSecOps y CI/CD
+- [x] **F08** — Pruebas integrales
+- [x] **F09** — Preparación de exposición

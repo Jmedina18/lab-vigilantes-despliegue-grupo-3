@@ -20,6 +20,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Demo.Contracts\Demo.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Presentation.Web\Presentation.Web.csproj" />
+    <ProjectReference Include="..\..\src\Application\Application.csproj" />
+    <ProjectReference Include="..\..\src\Domain\Domain.csproj" />
+    <ProjectReference Include="..\..\labs\SyntheticData\SyntheticData.csproj" />
   </ItemGroup>
 
 </Project>
