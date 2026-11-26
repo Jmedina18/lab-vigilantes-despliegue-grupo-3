@@ -47,7 +47,7 @@ public sealed class SystemValidationEndToEndTests
 
         // T-003, T-004, T-005: Execute Vulnerable and Secure modes across all technical scenario modules and compare Before/After
         var scenarioModules = modules.Where(m => !string.IsNullOrWhiteSpace(m.ScenarioId)).ToArray();
-        Assert.Equal(8, scenarioModules.Length);
+        Assert.Equal(9, scenarioModules.Length);
 
         foreach (var mod in scenarioModules)
         {
@@ -101,7 +101,9 @@ public sealed class SystemValidationEndToEndTests
     public void InfrastructureAndDevSecOpsArtifacts_EnforceDockerIsolation_ShaPinnedWorkflows_OfflineSamples_AndZeroLiveSecrets()
     {
         // T-013: Verify compose.yaml enforces 127.0.0.1 loopback, internal:true networks, and does not publish PostgreSQL 5432 to host
-        var composeText = File.ReadAllText(Path.Combine(RepoRoot, "compose.yaml"));
+        var composeLines = File.ReadAllLines(Path.Combine(RepoRoot, "compose.yaml"))
+            .Where(line => !line.TrimStart().StartsWith('#'));
+        var composeText = string.Join('\n', composeLines);
         Assert.Contains("127.0.0.1:8080:8080", composeText, StringComparison.Ordinal);
         Assert.Contains("internal: true", composeText, StringComparison.Ordinal);
         Assert.Contains("postgres:17-alpine", composeText, StringComparison.Ordinal);
