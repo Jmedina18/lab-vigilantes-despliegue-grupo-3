@@ -35,7 +35,7 @@ Este repositorio implementa una presentación viva tipo **Centro de Operaciones 
 
 - [x] **F00** — Inicialización del repositorio
 - [x] **F01** — Ingeniería documental
-- [ ] **F02** — Arquitectura base
+- [x] **F02** — Arquitectura base
 - [ ] **F03** — Auditoría y alertas (PostgreSQL + SignalR)
 - [ ] **F04** — Frontend y presentación
 - [ ] **F05** — Laboratorios de seguridad
