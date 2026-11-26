@@ -1,0 +1,697 @@
+openapi: 3.1.0
+info:
+  title: VigilantesDelDespliegue Control Plane API
+  version: 1.0.0
+  description: >
+    Contrato OpenAPI versionado para el Control Plane de VigilantesDelDespliegue (.NET 10 LTS).
+    Gestiona módulos de presentación, ejecución controlada de escenarios (IDemoScenario),
+    auditoría encadenada en PostgreSQL (SHA-256), alertas deterministas y exportación de evidencias sanitizadas.
+  contact:
+    name: Grupo 3 — Arquitectura de Sistemas Informáticos (UNITEC)
+servers:
+  - url: http://127.0.0.1:8080
+    description: Local Loopback Control Plane
+
+tags:
+  - name: Presentation
+    description: Módulos teóricos, casos reales y modo presentación
+  - name: Scenarios
+    description: Catálogo y ejecución controlada de escenarios de seguridad
+  - name: Audit
+    description: Eventos de auditoría y verificación de integridad SHA-256 en PostgreSQL
+  - name: Alerts
+    description: Alertas deterministas deduplicadas
+  - name: Evidence
+    description: Artefactos y exportación sanitizada
+  - name: Checklist
+    description: Los 10 controles obligatorios de salida a producción
+  - name: Health
+    description: Sondeos de salud y estado del subsistema de auditoría
+
+paths:
+  /api/v1/modules:
+    get:
+      tags: [Presentation]
+      operationId: getModules
+      summary: Listar los 14 módulos de presentación (MOD-00 a MOD-13)
+      responses:
+        "200":
+          description: Lista de módulos
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PresentationModuleDto"
+
+  /api/v1/scenarios:
+    get:
+      tags: [Scenarios]
+      operationId: getScenarios
+      summary: Consultar escenarios demostrativos registrados
+      responses:
+        "200":
+          description: Lista de escenarios y su estado actual
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ScenarioSummaryDto"
+
+  /api/v1/scenarios/{id}:
+    get:
+      tags: [Scenarios]
+      operationId: getScenarioById
+      summary: Obtener detalle técnico y configuración comparativa de un escenario
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Detalle del escenario
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioDetailDto"
+        "404":
+          $ref: "#/components/responses/ProblemNotFound"
+
+  /api/v1/executions:
+    post:
+      tags: [Scenarios]
+      operationId: startExecution
+      summary: Iniciar ejecución controlada de un escenario en modo Vulnerable o Secure
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartExecutionRequest"
+      responses:
+        "200":
+          description: Ejecución completada y auditada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioExecutionDto"
+        "409":
+          $ref: "#/components/responses/ProblemConflict"
+        "503":
+          $ref: "#/components/responses/ProblemAuditDegraded"
+
+  /api/v1/executions/{id}:
+    get:
+      tags: [Scenarios]
+      operationId: getExecutionById
+      summary: Consultar estado y resultado de una ejecución (RunId)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Estado de ejecución
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioExecutionDto"
+        "404":
+          $ref: "#/components/responses/ProblemNotFound"
+
+  /api/v1/executions/{id}/cancel:
+    post:
+      tags: [Scenarios]
+      operationId: cancelExecution
+      summary: Cancelar una ejecución en curso
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Ejecución cancelada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioExecutionDto"
+        "409":
+          $ref: "#/components/responses/ProblemConflict"
+
+  /api/v1/lab/reset:
+    post:
+      tags: [Scenarios]
+      operationId: resetLab
+      summary: Reiniciar un escenario específico o todo el laboratorio al estado Ready
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetLabRequest"
+      responses:
+        "200":
+          description: Estado restaurado a Ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResetLabResponse"
+        "503":
+          $ref: "#/components/responses/ProblemAuditDegraded"
+
+  /api/v1/audit/events:
+    get:
+      tags: [Audit]
+      operationId: getAuditEvents
+      summary: Consultar eventos de auditoría almacenados en PostgreSQL
+      parameters:
+        - name: scenarioId
+          in: query
+          schema:
+            type: string
+        - name: severity
+          in: query
+          schema:
+            $ref: "#/components/schemas/SecuritySeverity"
+        - name: mode
+          in: query
+          schema:
+            $ref: "#/components/schemas/SecurityMode"
+        - name: correlationId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Lista de eventos de auditoría sanitizados
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AuditEventDto"
+
+  /api/v1/audit/integrity:
+    get:
+      tags: [Audit]
+      operationId: verifyAuditIntegrity
+      summary: Verificar matemáticamente la cadena de hashes SHA-256 en PostgreSQL
+      responses:
+        "200":
+          description: Resultado de verificación de integridad
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditIntegrityReportDto"
+
+  /api/v1/alerts:
+    get:
+      tags: [Alerts]
+      operationId: getAlerts
+      summary: Consultar alertas de seguridad deduplicadas
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/AlertStatus"
+      responses:
+        "200":
+          description: Lista de alertas
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SecurityAlertDto"
+
+  /api/v1/alerts/{id}/acknowledge:
+    post:
+      tags: [Alerts]
+      operationId: acknowledgeAlert
+      summary: Reconocer una alerta activa y registrar evento de auditoría
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Alerta reconocida
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityAlertDto"
+        "404":
+          $ref: "#/components/responses/ProblemNotFound"
+
+  /api/v1/evidence:
+    get:
+      tags: [Evidence]
+      operationId: getEvidences
+      summary: Consultar catálogo de evidencias sanitizadas
+      responses:
+        "200":
+          description: Lista de evidencias
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EvidenceDto"
+
+  /api/v1/evidence/{id}/download:
+    get:
+      tags: [Evidence]
+      operationId: downloadEvidence
+      summary: Exportar evidencia sanitizada en formato JSON o CSV
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [json, csv]
+            default: json
+      responses:
+        "200":
+          description: Archivo de evidencia sanitizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvidenceDto"
+            text/csv:
+              schema:
+                type: string
+
+  /api/v1/checklist:
+    get:
+      tags: [Checklist]
+      operationId: getChecklist
+      summary: Obtener los 10 controles obligatorios de salida a producción
+      responses:
+        "200":
+          description: Estado actual del checklist (10 controles)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChecklistItemDto"
+
+  /api/v1/checklist/{id}:
+    put:
+      tags: [Checklist]
+      operationId: updateChecklistItem
+      summary: Marcar o desmarcar un control del checklist de producción
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateChecklistItemRequest"
+      responses:
+        "200":
+          description: Control actualizado y auditado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChecklistItemDto"
+
+  /health/live:
+    get:
+      tags: [Health]
+      operationId: getLiveness
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Proceso activo
+
+  /health/ready:
+    get:
+      tags: [Health]
+      operationId: getReadiness
+      summary: Readiness probe (verifica conectividad PostgreSQL y estado del subsistema de auditoría)
+      responses:
+        "200":
+          description: Subsistema de auditoría operativo (LAB READY)
+        "503":
+          description: Subsistema de auditoría degradado (AUDIT DEGRADED)
+
+components:
+  parameters:
+    CorrelationIdHeader:
+      name: X-Correlation-ID
+      in: header
+      required: false
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    ProblemNotFound:
+      description: Recurso no encontrado (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    ProblemConflict:
+      description: Transición de estado inválida o ejecución ya en curso (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    ProblemAuditDegraded:
+      description: Operación bloqueada por comportamiento fail-closed del subsistema de auditoría
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+
+  schemas:
+    SecurityMode:
+      type: string
+      enum: [Vulnerable, Secure, Simulation]
+    ScenarioStatus:
+      type: string
+      enum: [Ready, Starting, Running, Completed, Failed, Cancelling, Cancelled, Resetting]
+    SecuritySeverity:
+      type: string
+      enum: [Info, Low, Medium, High, Critical]
+    AlertStatus:
+      type: string
+      enum: [Active, Acknowledged, Resolved]
+
+    PresentationModuleDto:
+      type: object
+      required: [id, code, title, owaspCategory, realWorldCaseTitle]
+      properties:
+        id:
+          type: string
+        code:
+          type: string
+          example: MOD-04
+        title:
+          type: string
+        owaspCategory:
+          type: string
+          example: A05:2021 - Security Misconfiguration
+        scenarioId:
+          type: string
+        realWorldCaseTitle:
+          type: string
+
+    ScenarioSummaryDto:
+      type: object
+      required: [id, name, moduleId, status]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        moduleId:
+          type: string
+        status:
+          $ref: "#/components/schemas/ScenarioStatus"
+
+    ScenarioDetailDto:
+      allOf:
+        - $ref: "#/components/schemas/ScenarioSummaryDto"
+        - type: object
+          properties:
+            theoryMarkdown:
+              type: string
+            vulnerableSnippet:
+              type: string
+            secureSnippet:
+              type: string
+            associatedRuleId:
+              type: string
+
+    StartExecutionRequest:
+      type: object
+      required: [scenarioId, mode, presentationSessionId]
+      properties:
+        scenarioId:
+          type: string
+          example: swagger-exposure
+        mode:
+          $ref: "#/components/schemas/SecurityMode"
+        presentationSessionId:
+          type: string
+          format: uuid
+
+    ScenarioExecutionDto:
+      type: object
+      required: [runId, scenarioId, state, mode, correlationId, isSimulated]
+      properties:
+        runId:
+          type: string
+          format: uuid
+        scenarioId:
+          type: string
+        state:
+          $ref: "#/components/schemas/ScenarioStatus"
+        mode:
+          $ref: "#/components/schemas/SecurityMode"
+        correlationId:
+          type: string
+          format: uuid
+        httpStatusObserved:
+          type: integer
+        durationMs:
+          type: integer
+          format: int64
+        isSimulated:
+          type: boolean
+        evidenceId:
+          type: string
+        triggeredRuleId:
+          type: string
+
+    ResetLabRequest:
+      type: object
+      properties:
+        scenarioId:
+          type: string
+          nullable: true
+          description: Si se omite, reinicia todos los escenarios del laboratorio.
+
+    ResetLabResponse:
+      type: object
+      required: [status, resetTimestampUtc, correlationId]
+      properties:
+        status:
+          $ref: "#/components/schemas/ScenarioStatus"
+        resetTimestampUtc:
+          type: string
+          format: date-time
+        correlationId:
+          type: string
+          format: uuid
+
+    AuditEventDto:
+      type: object
+      required:
+        - id
+        - sequenceNumber
+        - timestampUtc
+        - correlationId
+        - sessionId
+        - actorId
+        - action
+        - mode
+        - severity
+        - isSimulated
+        - previousHash
+        - recordHash
+      properties:
+        id:
+          type: string
+          format: uuid
+        sequenceNumber:
+          type: integer
+          format: int64
+        timestampUtc:
+          type: string
+          format: date-time
+        correlationId:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        actorId:
+          type: string
+        action:
+          type: string
+        scenarioId:
+          type: string
+          nullable: true
+        mode:
+          $ref: "#/components/schemas/SecurityMode"
+        severity:
+          $ref: "#/components/schemas/SecuritySeverity"
+        ruleId:
+          type: string
+          nullable: true
+        isSimulated:
+          type: boolean
+        previousHash:
+          type: string
+        recordHash:
+          type: string
+
+    AuditIntegrityReportDto:
+      type: object
+      required: [isValid, totalEventsVerified, checkedAtUtc]
+      properties:
+        isValid:
+          type: boolean
+        totalEventsVerified:
+          type: integer
+        brokenAtEventId:
+          type: string
+          format: uuid
+          nullable: true
+        checkedAtUtc:
+          type: string
+          format: date-time
+
+    SecurityAlertDto:
+      type: object
+      required:
+        - id
+        - ruleId
+        - severity
+        - title
+        - scenarioId
+        - status
+        - occurrenceCount
+        - firstSeenUtc
+        - lastSeenUtc
+      properties:
+        id:
+          type: string
+          format: uuid
+        ruleId:
+          type: string
+        severity:
+          $ref: "#/components/schemas/SecuritySeverity"
+        title:
+          type: string
+        description:
+          type: string
+        scenarioId:
+          type: string
+        status:
+          $ref: "#/components/schemas/AlertStatus"
+        occurrenceCount:
+          type: integer
+        firstSeenUtc:
+          type: string
+          format: date-time
+        lastSeenUtc:
+          type: string
+          format: date-time
+        acknowledgedBy:
+          type: string
+          nullable: true
+        acknowledgedUtc:
+          type: string
+          format: date-time
+          nullable: true
+
+    EvidenceDto:
+      type: object
+      required: [id, scenarioId, mode, createdAtUtc, isSimulated, sanitizedPayloadJson]
+      properties:
+        id:
+          type: string
+        scenarioId:
+          type: string
+        mode:
+          $ref: "#/components/schemas/SecurityMode"
+        createdAtUtc:
+          type: string
+          format: date-time
+        isSimulated:
+          type: boolean
+        sanitizedPayloadJson:
+          type: string
+
+    ChecklistItemDto:
+      type: object
+      required: [id, title, category, isCompleted]
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        category:
+          type: string
+        isCompleted:
+          type: boolean
+        verifiedAtUtc:
+          type: string
+          format: date-time
+          nullable: true
+
+    UpdateChecklistItemRequest:
+      type: object
+      required: [isCompleted]
+      properties:
+        isCompleted:
+          type: boolean
+
+    ProblemDetails:
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        correlationId:
+          type: string
+          format: uuid

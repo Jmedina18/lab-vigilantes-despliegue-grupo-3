@@ -34,7 +34,7 @@ Este repositorio implementa una presentación viva tipo **Centro de Operaciones 
 ## Estado de Fases
 
 - [x] **F00** — Inicialización del repositorio
-- [ ] **F01** — Ingeniería documental
+- [x] **F01** — Ingeniería documental
 - [ ] **F02** — Arquitectura base
 - [ ] **F03** — Auditoría y alertas (PostgreSQL + SignalR)
 - [ ] **F04** — Frontend y presentación
