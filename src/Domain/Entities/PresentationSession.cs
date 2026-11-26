@@ -9,6 +9,11 @@ public sealed class PresentationSession
     public bool IsProjectorMode { get; private set; }
     public string ActiveModuleId { get; private set; } = "MOD-00";
 
+    private PresentationSession()
+    {
+        PresenterName = string.Empty;
+    }
+
     public PresentationSession(string presenterName, Guid? id = null)
     {
         if (string.IsNullOrWhiteSpace(presenterName))

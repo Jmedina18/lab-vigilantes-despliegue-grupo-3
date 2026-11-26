@@ -25,8 +25,15 @@ public sealed class AuditEvent
     public string? EvidenceReference { get; init; }
     public string SanitizedSummaryJson { get; init; }
     public bool IsSimulated { get; init; }
-    public string PreviousHash { get; init; }
-    public string RecordHash { get; init; }
+    public string PreviousHash { get; init; } = string.Empty;
+    public string RecordHash { get; init; } = string.Empty;
+
+    private AuditEvent()
+    {
+        ActorId = string.Empty;
+        Action = string.Empty;
+        SanitizedSummaryJson = "{}";
+    }
 
     public AuditEvent(
         Guid id,

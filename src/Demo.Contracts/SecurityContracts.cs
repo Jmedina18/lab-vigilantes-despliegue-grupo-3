@@ -32,6 +32,70 @@ public sealed record ScenarioExecutionResponseDto(
     string? EvidenceId,
     string? TriggeredRuleId);
 
+public sealed record AuditEventDto(
+    Guid Id,
+    long SequenceNumber,
+    DateTimeOffset TimestampUtc,
+    Guid CorrelationId,
+    Guid SessionId,
+    string ActorId,
+    string Action,
+    string? ScenarioId,
+    string Mode,
+    string Severity,
+    string? RuleId,
+    int? HttpStatusCode,
+    long? DurationMs,
+    string? EvidenceReference,
+    string SanitizedSummaryJson,
+    bool IsSimulated,
+    string PreviousHash,
+    string RecordHash);
+
+public sealed record RecordAuditEventRequestDto(
+    Guid SessionId,
+    Guid CorrelationId,
+    string ActorId,
+    string Action,
+    string? ScenarioId,
+    string Mode,
+    string Severity,
+    string? RuleId,
+    int? HttpStatusCode,
+    long? DurationMs,
+    string? EvidenceReference,
+    string RawSummaryJson,
+    bool IsSimulated);
+
+public sealed record AuditIntegrityReportDto(
+    bool IsValid,
+    int TotalEventsVerified,
+    Guid? BrokenAtEventId,
+    long? BrokenAtSequenceNumber,
+    string Summary,
+    DateTimeOffset CheckedAtUtc);
+
+public sealed record SecurityAlertDto(
+    Guid Id,
+    string RuleId,
+    string Severity,
+    string Title,
+    string Description,
+    string ScenarioId,
+    Guid SessionId,
+    Guid CorrelationId,
+    Guid SourceEventId,
+    string Status,
+    int OccurrenceCount,
+    DateTimeOffset FirstSeenUtc,
+    DateTimeOffset LastSeenUtc,
+    string? AcknowledgedBy,
+    DateTimeOffset? AcknowledgedUtc);
+
+public sealed record AcknowledgeAlertRequestDto(
+    string ActorId,
+    Guid? SessionId);
+
 public sealed record LiveSecurityEventNotificationDto(
     string Type,
     DateTimeOffset TimestampUtc,
