@@ -1,0 +1,126 @@
+# =====================================
+# .NET / BUILD
+# =====================================
+**/bin/
+**/obj/
+**/publish/
+*.dll
+*.pdb
+
+# =====================================
+# VISUAL STUDIO
+# =====================================
+.vs/
+*.user
+*.suo
+*.rsuser
+*.userosscache
+*.sln.docstates
+
+# =====================================
+# IDE
+# =====================================
+.idea/
+.vscode/
+*.swp
+*.tmp
+
+# =====================================
+# ENVIRONMENT AND SECRETS
+# =====================================
+.env
+.env.*
+!.env.example
+
+**/secrets/
+**/secrets.json
+**/appsettings.Local.json
+**/appsettings.Secrets.json
+
+*.pem
+*.key
+*.pfx
+*.p12
+*.kdbx
+
+# =====================================
+# DATABASES (PostgreSQL volumes & local dumps)
+# =====================================
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sql.gz
+*.dump
+pgdata/
+postgres-data/
+
+# =====================================
+# LOGS AND RUNTIME ARTIFACTS
+# =====================================
+*.log
+artifacts/
+logs/
+runtime-data/
+
+# =====================================
+# TESTING
+# =====================================
+TestResults/
+coverage/
+coverage.*
+playwright-report/
+test-results/
+.playwright/
+
+# =====================================
+# DOCKER
+# =====================================
+docker-compose.override.yml
+compose.override.yaml
+docker-data/
+volumes/
+
+# =====================================
+# SECURITY SCANS
+# =====================================
+dependency-check-data/
+dependency-check-report.*
+trivy-cache/
+gitleaks-report.*
+
+# =====================================
+# GENERATED EVIDENCE
+# =====================================
+evidence/reports/*
+!evidence/reports/.gitkeep
+
+# Keep reviewed synthetic fixtures
+!evidence/fixtures/
+!evidence/samples/
+
+# =====================================
+# OPERATING SYSTEM
+# =====================================
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# =====================================
+# TEMPORARY FILES & LOCAL WORKSPACE NOTES
+# =====================================
+*.bak
+*.cache
+*.temp
+
+# Local agent instructions & planning blueprints (not pushed to GitHub)
+.local.notes/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+CHANGELOG.md
+Plan-desarrollo.md
+Blueprint*.pdf
+.local/
+
