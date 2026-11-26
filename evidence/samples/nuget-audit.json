@@ -1,0 +1,19 @@
+{
+  "tool": "dotnet package list --vulnerable --include-transitive",
+  "sdkVersion": "10.0.404",
+  "generatedAtUtc": "2026-11-26T00:00:00Z",
+  "isSimulated": true,
+  "vulnerableModeSample": {
+    "status": "FAIL",
+    "package": "Example.Package",
+    "version": "1.2.3",
+    "advisoryId": "GHSA-demo-0001",
+    "severity": "HIGH",
+    "cvssScore": 8.2,
+    "ruleTriggered": "SEC-DEP-001"
+  },
+  "secureModeControlPlane": {
+    "status": "PASS",
+    "vulnerablePackagesCount": 0
+  }
+}

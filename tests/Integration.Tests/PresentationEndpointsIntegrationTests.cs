@@ -4,15 +4,16 @@ using Application.Contracts;
 using Demo.Contracts;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Presentation.Api;
 
 namespace Integration.Tests;
 
 [Collection("ControlPlaneApiIntegration")]
-public sealed class PresentationEndpointsIntegrationTests : IClassFixture<WebApplicationFactory<Program>>
+public sealed class PresentationEndpointsIntegrationTests : IClassFixture<WebApplicationFactory<ControlPlaneApiMarker>>
 {
-    private readonly WebApplicationFactory<Program> _factory;
+    private readonly WebApplicationFactory<ControlPlaneApiMarker> _factory;
 
-    public PresentationEndpointsIntegrationTests(WebApplicationFactory<Program> factory)
+    public PresentationEndpointsIntegrationTests(WebApplicationFactory<ControlPlaneApiMarker> factory)
     {
         _factory = factory;
     }

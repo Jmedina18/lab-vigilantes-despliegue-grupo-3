@@ -1,41 +1,118 @@
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
+using SyntheticData;
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+builder.Services.AddProblemDetails();
+
+// Hardened FixedWindow Rate Limiter: 5 requests per 10 seconds, QueueLimit = 0 -> HTTP 429
+builder.Services.AddRateLimiter(options =>
+{
+    options.AddFixedWindowLimiter("demo", opt =>
+    {
+        opt.PermitLimit = 5;
+        opt.Window = TimeSpan.FromSeconds(10);
+        opt.QueueLimit = 0;
+        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+    });
+
+    options.OnRejected = async (context, token) =>
+    {
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        await context.HttpContext.Response.WriteAsJsonAsync(new
+        {
+            type = "https://demo.local/problems/rate-limit-exceeded",
+            title = "Se superó el umbral de solicitudes permitido.",
+            status = 429,
+            ruleId = "SEC-RATE-001"
+        }, token);
+    };
+});
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
+// 1. Swagger / OpenAPI disabled in Production profile (only enabled if explicitly in Development AND flag enabled)
+if (app.Environment.IsDevelopment() &&
+    bool.TryParse(app.Configuration["Demo:ExposeSwaggerInDev"], out var expose) && expose)
 {
     app.MapOpenApi();
 }
 
-app.UseHttpsRedirection();
-
-var summaries = new[]
+// 2. Hardened HTTP Security Headers
+app.Use(async (context, next) =>
 {
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
+    await next();
+    context.Response.Headers.Server = default;
+    context.Response.Headers.XPoweredBy = default;
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    context.Response.Headers["X-Frame-Options"] = "DENY";
+    context.Response.Headers["Referrer-Policy"] = "no-referrer";
+    context.Response.Headers["Content-Security-Policy"] = "default-src 'self'";
+});
 
-app.MapGet("/weatherforecast", () =>
+app.UseRateLimiter();
+
+// 3. Sanitized RFC 9457 ProblemDetails error response (zero stack trace or internal DB disclosure)
+app.MapGet("/demo/error", (HttpContext httpContext) =>
+    Results.Problem(
+        title: "No fue posible procesar la solicitud.",
+        statusCode: StatusCodes.Status500InternalServerError,
+        type: "https://demo.local/problems/internal-error",
+        instance: $"/requests/{Guid.NewGuid():N}"));
+
+// 4. Rate-limited endpoint (returns 429 on 6th request within 10s)
+app.MapGet("/demo/rate-limit", () =>
+    Results.Ok(new { status = "Accepted within FixedWindow rate limit (5 req / 10s)", throttled = false }))
+    .RequireRateLimiting("demo");
+
+// 5. Strict JWT Bearer validation (Signature + Issuer + Audience + Expiration)
+app.MapGet("/demo/protected", (HttpContext httpContext) =>
 {
-    var forecast =  Enumerable.Range(1, 5).Select(index =>
-        new WeatherForecast
-        (
-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-            Random.Shared.Next(-20, 55),
-            summaries[Random.Shared.Next(summaries.Length)]
-        ))
-        .ToArray();
-    return forecast;
-})
-.WithName("GetWeatherForecast");
+    var auth = httpContext.Request.Headers.Authorization.ToString();
+    var token = auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+        ? auth["Bearer ".Length..].Trim()
+        : string.Empty;
+
+    var (isValid, reason) = SyntheticLabDefaults.ValidateSyntheticJwt(
+        token,
+        validateIssuer: true,
+        validateAudience: true,
+        validateLifetime: true);
+
+    if (!isValid)
+    {
+        return Results.Json(
+            new
+            {
+                type = "https://demo.local/problems/invalid-jwt",
+                title = "Token JWT rechazado por validación estricta.",
+                status = 401,
+                reason,
+                ruleId = "SEC-AUTH-001"
+            },
+            statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    return Results.Ok(new { access = "Granted by Secure.Api (Strict JWT Validation)" });
+});
+
+// 6. Secret resolved via mounted Docker secret / ISecretProvider without exposing value
+app.MapGet("/demo/secret-status", () =>
+    Results.Ok(new
+    {
+        source = "/run/secrets/stripe_key",
+        provider = "ISecretProvider",
+        isSecureProvider = true,
+        secretRedacted = true
+    }));
+
+app.MapGet("/health/live", () => Results.Ok(new { status = "Healthy", plane = "DemoPlane-Secure" }));
 
 app.Run();
 
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
+namespace Secure.Api
 {
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
+    public sealed class SecureApiMarker;
 }

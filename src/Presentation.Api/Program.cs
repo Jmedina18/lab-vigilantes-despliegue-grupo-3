@@ -42,6 +42,33 @@ static Guid GetCorrelationId(HttpContext httpContext) =>
         ? g
         : Guid.NewGuid();
 
+static string GetIdempotencyKey(HttpContext httpContext) =>
+    httpContext.Request.Headers.TryGetValue("Idempotency-Key", out var val) && !string.IsNullOrWhiteSpace(val)
+        ? val.ToString().Trim()
+        : Guid.NewGuid().ToString("D");
+
+static bool IsViewerForbiddenForMutation(HttpContext httpContext, out IResult? forbiddenResult)
+{
+    if (httpContext.Request.Headers.TryGetValue("X-Demo-Role", out var roleHeader) &&
+        string.Equals(roleHeader.ToString().Trim(), "Viewer", StringComparison.OrdinalIgnoreCase))
+    {
+        forbiddenResult = Results.Problem(
+            title: "Operación no autorizada para el rol Viewer.",
+            detail: "El rol Viewer solo tiene permisos de lectura sobre teoría, logs y evidencias. Se requiere rol Presenter o Admin.",
+            statusCode: StatusCodes.Status403Forbidden,
+            type: "https://demo.local/problems/forbidden-role",
+            instance: httpContext.Request.Path,
+            extensions: new Dictionary<string, object?>
+            {
+                ["correlationId"] = GetCorrelationId(httpContext).ToString("D")
+            });
+        return true;
+    }
+
+    forbiddenResult = null;
+    return false;
+}
+
 static IResult CreateFailClosedProblem(HttpContext httpContext, AuditSubsystemDegradedException ex) =>
     Results.Problem(
         title: "Subsistema de auditoría no disponible (Fail-Closed).",
@@ -54,6 +81,20 @@ static IResult CreateFailClosedProblem(HttpContext httpContext, AuditSubsystemDe
             ["correlationId"] = GetCorrelationId(httpContext).ToString("D"),
             ["ruleId"] = ex.RuleId,
             ["auditState"] = "AUDIT DEGRADED"
+        });
+
+static IResult CreateStateConflictProblem(HttpContext httpContext, InvalidScenarioStateTransitionException ex) =>
+    Results.Problem(
+        title: "El escenario ya está en ejecución.",
+        detail: "Espere a que finalice o reinicie el escenario antes de iniciar una nueva ejecución.",
+        statusCode: StatusCodes.Status409Conflict,
+        type: "https://demo.local/problems/scenario-already-running",
+        instance: httpContext.Request.Path,
+        extensions: new Dictionary<string, object?>
+        {
+            ["correlationId"] = GetCorrelationId(httpContext).ToString("D"),
+            ["scenarioId"] = ex.ScenarioId,
+            ["currentState"] = ex.CurrentStatus.ToString()
         });
 
 app.MapGet("/health/live", () => Results.Ok(new { status = "Healthy", timestampUtc = DateTimeOffset.UtcNow }));
@@ -74,6 +115,111 @@ app.MapGet("/health/ready", (AuditPipelineService auditPipeline) =>
 app.MapGet("/api/v1/modules", () => Results.Ok(PresentationCurriculumCatalog.GetAllModules()));
 app.MapGet("/api/v1/presentation/modules", () => Results.Ok(PresentationCurriculumCatalog.GetAllModules()));
 
+// Scenarios Catalog
+app.MapGet("/api/v1/scenarios", (ScenarioOrchestrator orchestrator) =>
+    Results.Ok(orchestrator.GetScenarios()));
+
+app.MapGet("/api/v1/scenarios/{id}", (string id, HttpContext httpContext, ScenarioOrchestrator orchestrator) =>
+{
+    var scenario = orchestrator.GetScenarioById(id);
+    if (scenario is null)
+    {
+        return Results.Problem(
+            title: "Escenario no encontrado.",
+            detail: $"El escenario '{id}' no forma parte de las estrategias IDemoScenario registradas.",
+            statusCode: StatusCodes.Status404NotFound,
+            type: "https://demo.local/problems/scenario-not-found",
+            instance: httpContext.Request.Path);
+    }
+
+    return Results.Ok(scenario);
+});
+
+// Execute Scenario (canonical POST /api/v1/executions + Blueprint alias POST /api/v1/scenarios/{id}/runs)
+async Task<IResult> HandleStartExecution(
+    string scenarioId,
+    string modeString,
+    Guid sessionId,
+    HttpContext httpContext,
+    ScenarioOrchestrator orchestrator,
+    CancellationToken ct)
+{
+    if (IsViewerForbiddenForMutation(httpContext, out var forbidden))
+    {
+        return forbidden!;
+    }
+
+    var mode = Enum.TryParse<SecurityMode>(modeString, true, out var parsedMode)
+        ? parsedMode
+        : SecurityMode.Vulnerable;
+
+    try
+    {
+        var result = await orchestrator.ExecuteScenarioAsync(
+            scenarioId: scenarioId,
+            mode: mode,
+            sessionId: sessionId,
+            correlationId: GetCorrelationId(httpContext),
+            idempotencyKey: GetIdempotencyKey(httpContext),
+            actorId: "presenter",
+            cancellationToken: ct);
+
+        return Results.Ok(result);
+    }
+    catch (AuditSubsystemDegradedException ex)
+    {
+        return CreateFailClosedProblem(httpContext, ex);
+    }
+    catch (InvalidScenarioStateTransitionException ex)
+    {
+        return CreateStateConflictProblem(httpContext, ex);
+    }
+    catch (KeyNotFoundException ex)
+    {
+        return Results.Problem(
+            title: "Escenario no registrado.",
+            detail: ex.Message,
+            statusCode: StatusCodes.Status404NotFound,
+            type: "https://demo.local/problems/scenario-not-found",
+            instance: httpContext.Request.Path);
+    }
+}
+
+app.MapPost("/api/v1/executions", (
+    HttpContext httpContext,
+    [FromBody] StartExecutionRequestDto request,
+    ScenarioOrchestrator orchestrator,
+    CancellationToken ct) =>
+    HandleStartExecution(request.ScenarioId, request.Mode, request.PresentationSessionId, httpContext, orchestrator, ct));
+
+app.MapPost("/api/v1/scenarios/{id}/runs", (
+    string id,
+    HttpContext httpContext,
+    [FromBody] StartExecutionRequestDto request,
+    ScenarioOrchestrator orchestrator,
+    CancellationToken ct) =>
+    HandleStartExecution(id, request.Mode, request.PresentationSessionId, httpContext, orchestrator, ct));
+
+// Query Execution by RunId
+IResult HandleGetExecution(Guid id, HttpContext httpContext, ScenarioOrchestrator orchestrator)
+{
+    var execution = orchestrator.GetExecutionById(id);
+    if (execution is null)
+    {
+        return Results.Problem(
+            title: "Ejecución no encontrada.",
+            detail: $"No existe un RunId '{id}'.",
+            statusCode: StatusCodes.Status404NotFound,
+            type: "https://demo.local/problems/execution-not-found",
+            instance: httpContext.Request.Path);
+    }
+
+    return Results.Ok(execution);
+}
+
+app.MapGet("/api/v1/executions/{id:guid}", HandleGetExecution);
+app.MapGet("/api/v1/runs/{id:guid}", HandleGetExecution);
+
 // Production Checklist (10 items)
 app.MapGet("/api/v1/checklist", async (AuditPipelineService auditPipeline, CancellationToken ct) =>
 {
@@ -88,6 +234,11 @@ app.MapPut("/api/v1/checklist/{id:int}", async (
     AuditPipelineService auditPipeline,
     CancellationToken ct) =>
 {
+    if (IsViewerForbiddenForMutation(httpContext, out var forbidden))
+    {
+        return forbidden!;
+    }
+
     try
     {
         var updated = await auditPipeline.UpdateChecklistItemAsync(
@@ -145,6 +296,11 @@ app.MapPost("/api/v1/audit/events", async (
     AuditPipelineService auditPipeline,
     CancellationToken ct) =>
 {
+    if (IsViewerForbiddenForMutation(httpContext, out var forbidden))
+    {
+        return forbidden!;
+    }
+
     try
     {
         var mode = Enum.TryParse<SecurityMode>(request.Mode, true, out var m) ? m : SecurityMode.Vulnerable;
@@ -208,6 +364,11 @@ app.MapPost("/api/v1/alerts/{id:guid}/acknowledge", async (
     AuditPipelineService auditPipeline,
     CancellationToken ct) =>
 {
+    if (IsViewerForbiddenForMutation(httpContext, out var forbidden))
+    {
+        return forbidden!;
+    }
+
     try
     {
         var actorId = string.IsNullOrWhiteSpace(request?.ActorId) ? "presenter" : request.ActorId;
@@ -274,24 +435,51 @@ app.MapGet("/api/v1/evidence/{id}/download", async (
     return Results.Json(evidence);
 });
 
-// Reset Lab
-app.MapPost("/api/v1/lab/reset", async (
+// Reset Lab (canonical + Blueprint per-scenario alias)
+async Task<IResult> HandleResetLab(
+    string? scenarioId,
+    string? actorId,
     HttpContext httpContext,
-    [FromBody] ResetLabRequestDto? request,
+    ScenarioOrchestrator orchestrator,
     AuditPipelineService auditPipeline,
-    CancellationToken ct) =>
+    CancellationToken ct)
 {
+    if (IsViewerForbiddenForMutation(httpContext, out var forbidden))
+    {
+        return forbidden!;
+    }
+
+    await orchestrator.ResetScenariosAsync(scenarioId, ct);
     var result = await auditPipeline.ResetLabAndAuditAsync(
-        request?.ScenarioId,
-        request?.ActorId ?? "presenter",
+        scenarioId,
+        actorId ?? "presenter",
         GetCorrelationId(httpContext),
         ct);
 
     return Results.Ok(result);
-});
+}
+
+app.MapPost("/api/v1/lab/reset", (
+    HttpContext httpContext,
+    [FromBody] ResetLabRequestDto? request,
+    ScenarioOrchestrator orchestrator,
+    AuditPipelineService auditPipeline,
+    CancellationToken ct) =>
+    HandleResetLab(request?.ScenarioId, request?.ActorId, httpContext, orchestrator, auditPipeline, ct));
+
+app.MapPost("/api/v1/scenarios/{id}/reset", (
+    string id,
+    HttpContext httpContext,
+    ScenarioOrchestrator orchestrator,
+    AuditPipelineService auditPipeline,
+    CancellationToken ct) =>
+    HandleResetLab(id, "presenter", httpContext, orchestrator, auditPipeline, ct));
 
 app.MapHub<SecurityEventsHub>("/hubs/events");
 
 app.Run();
 
-public partial class Program;
+namespace Presentation.Api
+{
+    public sealed class ControlPlaneApiMarker;
+}

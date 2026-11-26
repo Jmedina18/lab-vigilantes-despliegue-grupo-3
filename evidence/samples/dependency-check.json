@@ -1,0 +1,18 @@
+{
+  "tool": "OWASP Dependency-Check",
+  "reportSchema": "1.1",
+  "isSimulated": true,
+  "failOnCvssThreshold": 7.0,
+  "dependenciesAnalyzed": 14,
+  "vulnerableFindingsSample": [
+    {
+      "package": "Example.Package@1.2.3",
+      "cve": "CVE-2026-0001-SYNTHETIC",
+      "cvssV3": 8.2,
+      "severity": "HIGH",
+      "gateDecision": "BLOCK_DEPLOYMENT",
+      "ruleId": "SEC-DEP-001"
+    }
+  ],
+  "remediatedStatus": "PASS"
+}

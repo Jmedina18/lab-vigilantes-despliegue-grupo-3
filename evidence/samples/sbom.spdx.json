@@ -1,0 +1,28 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "VigilantesDelDespliegue-Net10-SBOM",
+  "documentNamespace": "https://demo.vigilantes.local/spdx/vigilantes-2026",
+  "creationInfo": {
+    "created": "2026-11-26T00:00:00Z",
+    "creators": [
+      "Tool: Trivy-SBOM-Generator",
+      "Organization: UNITEC-Grupo-3"
+    ]
+  },
+  "packages": [
+    {
+      "name": "Microsoft.AspNetCore.App",
+      "SPDXID": "SPDXRef-Package-AspNetCore",
+      "versionInfo": "10.0.15",
+      "supplier": "Organization: Microsoft"
+    },
+    {
+      "name": "Npgsql.EntityFrameworkCore.PostgreSQL",
+      "SPDXID": "SPDXRef-Package-Npgsql",
+      "versionInfo": "10.0.4",
+      "supplier": "Organization: Npgsql"
+    }
+  ]
+}
