@@ -1,0 +1,25 @@
+@using Demo.Contracts
+@using Presentation.Web.Services
+
+<span class="soc-badge @GetBadgeClass()">
+    @if (!string.IsNullOrWhiteSpace(Code))
+    {
+        <strong>@Code</strong>
+        <span>·</span>
+    }
+    <span>@Label</span>
+</span>
+
+@code {
+    [Parameter] public string Label { get; set; } = "INFO";
+    [Parameter] public string? Code { get; set; }
+    [Parameter] public string Variant { get; set; } = "info";
+
+    private string GetBadgeClass() => Variant.ToLowerInvariant() switch
+    {
+        "critical" or "vulnerable" or "degraded" or "error" => "soc-badge-critical",
+        "high" or "warning" or "medium" => "soc-badge-warning",
+        "secure" or "ready" or "success" or "valid" or "pass" => "soc-badge-secure",
+        _ => "soc-badge-info"
+    };
+}

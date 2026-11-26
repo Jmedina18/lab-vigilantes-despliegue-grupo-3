@@ -1,0 +1,8 @@
+@page "/"
+@page "/introduction"
+@rendermode InteractiveServer
+@inject PresentationStateService State
+
+<PageTitle>MOD-00 Introducción — Vigilantes del Despliegue</PageTitle>
+
+<ScenarioRunner Module="@State.GetModule("MOD-00")" />

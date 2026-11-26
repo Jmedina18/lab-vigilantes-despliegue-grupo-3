@@ -1,0 +1,145 @@
+@using Demo.Contracts
+@using Presentation.Web.Services
+@inject PresentationStateService State
+
+<div class="soc-module-workspace">
+    <div class="soc-module-header">
+        <div>
+            <div class="soc-module-badges">
+                <SecurityBadge Code="@Module.Code" Label="@Module.OwaspCategory" Variant="info" />
+                @if (!string.IsNullOrWhiteSpace(Module.AssociatedRuleId))
+                {
+                    <SecurityBadge Code="@Module.AssociatedRuleId" Label="REGLA DETERMINISTA" Variant="warning" />
+                }
+            </div>
+            <h1 class="soc-module-title">@Module.Title</h1>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(Module.ScenarioId))
+        {
+            <div class="soc-runner-actions">
+                <button class="soc-btn soc-btn-vuln"
+                        disabled="@State.IsAuditDegraded"
+                        @onclick="ExecuteVulnerableAsync">
+                    ▶ Ejecutar Vulnerable
+                </button>
+                <button class="soc-btn soc-btn-sec"
+                        disabled="@State.IsAuditDegraded"
+                        @onclick="ExecuteSecureAsync">
+                    ✓ Ejecutar Seguro
+                </button>
+                <button class="soc-btn soc-btn-neutral"
+                        disabled="@State.IsAuditDegraded"
+                        @onclick="ExecuteBothAndCompareAsync">
+                    ⇄ Comparar Antes / Después
+                </button>
+            </div>
+        }
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="soc-alert-banner soc-banner-critical">
+            <strong>Operación Bloqueada (Fail-Closed):</strong> @_errorMessage
+        </div>
+    }
+
+    <!-- Paso 1: Teoría y Patrón Narrativo -->
+    <section class="soc-card">
+        <h2 class="soc-card-title">1. Fundamento Teórico y Superficie de Ataque</h2>
+        <p class="soc-theory-text">@Module.TheorySummary</p>
+    </section>
+
+    <!-- Paso 2 y 3: Comparación Antes / Después y Ejecución -->
+    <section class="soc-card">
+        <h2 class="soc-card-title">2. Demostración Comparativa (Vulnerable vs. Seguro) y Evidencia Técnica</h2>
+        <ComparisonPanel Module="@Module"
+                         VulnerableExecution="@_vulnerableRun"
+                         SecureExecution="@_secureRun" />
+    </section>
+
+    <!-- Paso 4: Caso Real Documentado (2025-2026) -->
+    <section class="soc-card soc-case-card">
+        <div class="soc-case-header">
+            <h2 class="soc-card-title">3. Caso Real Documentado: @Module.CaseStudy.IncidentTitle (@Module.CaseStudy.Year)</h2>
+            <SecurityBadge Code="INCIDENTE REAL" Label="EVIDENCIA HISTÓRICA" Variant="warning" />
+        </div>
+        <div class="soc-case-grid">
+            <div class="soc-case-item">
+                <strong>Fallo Técnico / Configuración</strong>
+                <p>@Module.CaseStudy.TechnicalFailure</p>
+            </div>
+            <div class="soc-case-item">
+                <strong>Detección</strong>
+                <p>@Module.CaseStudy.DetectionMethod</p>
+            </div>
+            <div class="soc-case-item">
+                <strong>Daño Confirmado</strong>
+                <p>@Module.CaseStudy.ConfirmedImpact</p>
+            </div>
+            <div class="soc-case-item">
+                <strong>Alcance Potencial (Blast Radius)</strong>
+                <p>@Module.CaseStudy.PotentialBlastRadius</p>
+            </div>
+        </div>
+        <div class="soc-takeaway-box">
+            <strong>Lección Arquitectónica y Control de Producción:</strong> @Module.KeyTakeaway
+            <div class="soc-case-lesson">@Module.CaseStudy.ArchitecturalLesson</div>
+        </div>
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PresentationModuleDto Module { get; set; } = default!;
+
+    private ScenarioExecutionResponseDto? _vulnerableRun;
+    private ScenarioExecutionResponseDto? _secureRun;
+    private string? _errorMessage;
+
+    protected override void OnParametersSet()
+    {
+        _errorMessage = null;
+        State.SetActiveModule(Module.Code);
+        if (!string.IsNullOrWhiteSpace(Module.ScenarioId))
+        {
+            var (vuln, sec) = State.GetComparison(Module.ScenarioId);
+            _vulnerableRun = vuln;
+            _secureRun = sec;
+        }
+    }
+
+    private async Task ExecuteVulnerableAsync()
+    {
+        try
+        {
+            _errorMessage = null;
+            _vulnerableRun = await State.ExecuteModuleScenarioAsync(Module, "Vulnerable");
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    private async Task ExecuteSecureAsync()
+    {
+        try
+        {
+            _errorMessage = null;
+            _secureRun = await State.ExecuteModuleScenarioAsync(Module, "Secure");
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    private async Task ExecuteBothAndCompareAsync()
+    {
+        await ExecuteVulnerableAsync();
+        if (string.IsNullOrWhiteSpace(_errorMessage))
+        {
+            await ExecuteSecureAsync();
+        }
+    }
+}

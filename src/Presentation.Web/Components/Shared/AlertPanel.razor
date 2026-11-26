@@ -1,0 +1,68 @@
+@using Demo.Contracts
+@using Presentation.Web.Services
+@implements IDisposable
+@inject PresentationStateService State
+
+<div class="soc-alert-panel">
+    @if (Alerts.Count == 0)
+    {
+        <div class="soc-empty-box">
+            No hay alertas registradas en esta sesión. Al ejecutar un escenario vulnerable, el motor determinista evaluará las reglas <code>SEC-*</code> y deduplicará las ocurrencias en una ventana de 30 segundos.
+        </div>
+    }
+    else
+    {
+        <div class="soc-alert-list">
+            @foreach (var alert in Alerts)
+            {
+                <div class="soc-alert-item @(alert.Status == "Active" ? "alert-active" : "alert-ack")">
+                    <div class="soc-alert-main">
+                        <div class="soc-alert-badges">
+                            <SecurityBadge Code="@alert.RuleId" Label="@alert.Severity.ToUpperInvariant()" Variant="@alert.Severity" />
+                            <SecurityBadge Label="@($"Ocurrencias (Deduplicadas): x{alert.OccurrenceCount}")" Variant="info" />
+                            <SecurityBadge Label="@alert.Status.ToUpperInvariant()" Variant="@(alert.Status == "Active" ? "warning" : "secure")" />
+                        </div>
+                        <h3>@alert.Title</h3>
+                        <p>@alert.Description</p>
+                        <div class="soc-alert-meta">
+                            <span><strong>Escenario:</strong> @alert.ScenarioId</span>
+                            <span><strong>Primera vez:</strong> @alert.FirstSeenUtc.ToString("HH:mm:ss") UTC</span>
+                            <span><strong>Última vez:</strong> @alert.LastSeenUtc.ToString("HH:mm:ss") UTC</span>
+                            <span><strong>CorrelationId:</strong> @alert.CorrelationId.ToString("D")[..8]...</span>
+                            @if (!string.IsNullOrWhiteSpace(alert.AcknowledgedBy))
+                            {
+                                <span><strong>Reconocida por:</strong> @alert.AcknowledgedBy (@alert.AcknowledgedUtc?.ToString("HH:mm:ss") UTC)</span>
+                            }
+                        </div>
+                    </div>
+                    <div class="soc-alert-actions">
+                        @if (alert.Status == "Active")
+                        {
+                            <button class="soc-btn soc-btn-sec"
+                                    disabled="@State.IsAuditDegraded"
+                                    @onclick="() => State.AcknowledgeAlert(alert.Id)">
+                                ✓ Reconocer Alerta
+                            </button>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<SecurityAlertDto> Alerts => State.GetAlerts();
+
+    protected override void OnInitialized()
+    {
+        State.OnStateChanged += HandleStateChanged;
+    }
+
+    private void HandleStateChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        State.OnStateChanged -= HandleStateChanged;
+    }
+}

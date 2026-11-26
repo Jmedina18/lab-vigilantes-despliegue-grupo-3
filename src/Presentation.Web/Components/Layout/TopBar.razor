@@ -1,0 +1,82 @@
+@using Demo.Contracts
+@using Presentation.Web.Services
+@using Presentation.Web.Components.Shared
+@implements IDisposable
+@inject PresentationStateService State
+@inject NavigationManager Nav
+
+<header class="soc-topbar">
+    <div class="soc-brand">
+        <span class="soc-brand-shield">🛡️</span>
+        <div>
+            <strong>VIGILANTES DEL DESPLIEGUE</strong>
+            <span class="soc-brand-sub">Interactive DevSecOps Security Lab · .NET 10 LTS · PostgreSQL SHA-256</span>
+        </div>
+    </div>
+
+    <div class="soc-topbar-status">
+        @if (State.IsAuditDegraded)
+        {
+            <SecurityBadge Code="SEC-LOG-001" Label="AUDIT DEGRADED (FAIL-CLOSED)" Variant="critical" />
+        }
+        else
+        {
+            <SecurityBadge Code="● LAB READY" Label="POSTGRESQL &amp; SIGNALR OK" Variant="secure" />
+        }
+
+        <SecurityBadge Code="@State.ActiveModuleCode" Label="@($"Checklist: {CompletedChecklist}/10")" Variant="info" />
+    </div>
+
+    <div class="soc-topbar-controls">
+        <button class="soc-btn soc-btn-neutral" title="Módulo Anterior" @onclick="NavigatePrevious">◀ Ant.</button>
+        <button class="soc-btn soc-btn-neutral" title="Siguiente Módulo" @onclick="NavigateNext">Sig. ▶</button>
+        <button class="soc-btn @(State.IsProjectorMode ? "soc-btn-sec" : "soc-btn-neutral")"
+                @onclick="State.ToggleProjectorMode">
+            @(State.IsProjectorMode ? "📽️ Salir Modo Proyector" : "📽️ Modo Proyector")
+        </button>
+        @if (!State.IsProjectorMode)
+        {
+            <button class="soc-btn @(State.IsAuditDegraded ? "soc-btn-sec" : "soc-btn-vuln")"
+                    @onclick="() => State.SetAuditDegradedMode(!State.IsAuditDegraded)">
+                @(State.IsAuditDegraded ? "Restaurar Auditoría" : "Simular Fallo DB")
+            </button>
+            <button class="soc-btn soc-btn-neutral" @onclick="State.ResetLab">↺ Reiniciar Lab</button>
+        }
+    </div>
+</header>
+
+@code {
+    private int CompletedChecklist => State.GetChecklist().Count(c => c.IsCompleted);
+
+    protected override void OnInitialized()
+    {
+        State.OnStateChanged += HandleStateChanged;
+    }
+
+    private void NavigatePrevious()
+    {
+        var modules = State.GetModules();
+        var idx = modules.ToList().FindIndex(m => m.Code == State.ActiveModuleCode);
+        if (idx > 0)
+        {
+            Nav.NavigateTo(modules[idx - 1].Route);
+        }
+    }
+
+    private void NavigateNext()
+    {
+        var modules = State.GetModules();
+        var idx = modules.ToList().FindIndex(m => m.Code == State.ActiveModuleCode);
+        if (idx >= 0 && idx < modules.Count - 1)
+        {
+            Nav.NavigateTo(modules[idx + 1].Route);
+        }
+    }
+
+    private void HandleStateChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        State.OnStateChanged -= HandleStateChanged;
+    }
+}

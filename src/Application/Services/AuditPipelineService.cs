@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Application.Contracts;
 using Demo.Contracts;
 using Domain.Entities;
@@ -195,6 +197,125 @@ public sealed class AuditPipelineService
         return dto;
     }
 
+    public async Task<IReadOnlyList<ChecklistItemDto>> GetChecklistAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var items = await _auditStore.GetChecklistItemsAsync(cancellationToken);
+        return items.Select(MapToDto).ToArray();
+    }
+
+    public async Task<ChecklistItemDto?> UpdateChecklistItemAsync(
+        int id,
+        bool isCompleted,
+        string actorId,
+        Guid sessionId,
+        Guid correlationId,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureAuditAvailableOrFailClosed();
+
+        var now = DateTimeOffset.UtcNow;
+        var updated = await _auditStore.UpdateChecklistItemAsync(id, isCompleted, actorId, now, cancellationToken);
+        if (updated is null)
+        {
+            return null;
+        }
+
+        await RecordEventAndEvaluateRulesAsync(
+            sessionId: sessionId == Guid.Empty ? Guid.NewGuid() : sessionId,
+            correlationId: correlationId,
+            actorId: actorId,
+            action: "ChecklistItemUpdated",
+            scenarioId: "production-checklist",
+            mode: SecurityMode.Secure,
+            severity: SecuritySeverity.Info,
+            ruleId: null,
+            httpStatusCode: 200,
+            durationMs: 1,
+            evidenceReference: null,
+            rawSummaryJson: $"{{\"checklistItemId\":{id},\"isCompleted\":{(isCompleted ? "true" : "false")}}}",
+            isSimulated: false,
+            timestampUtc: now,
+            cancellationToken: cancellationToken);
+
+        return MapToDto(updated);
+    }
+
+    public async Task<EvidenceDto> SaveSanitizedEvidenceAsync(
+        string scenarioId,
+        SecurityMode mode,
+        Guid correlationId,
+        bool isSimulated,
+        string evidenceType,
+        string rawPayloadJson,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureAuditAvailableOrFailClosed();
+
+        var sanitizedPayload = SensitiveDataRedactor.Redact(rawPayloadJson);
+        var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(sanitizedPayload));
+        var sha256 = Convert.ToHexStringLower(hashBytes);
+        var id = $"ev-{scenarioId}-{mode.ToString().ToLowerInvariant()}-{sha256[..8]}";
+
+        var evidence = new Evidence(
+            id: id,
+            scenarioId: scenarioId,
+            mode: mode,
+            correlationId: correlationId,
+            createdAtUtc: DateTimeOffset.UtcNow,
+            isSimulated: isSimulated,
+            evidenceType: evidenceType,
+            sanitizedPayloadJson: sanitizedPayload,
+            artifactHashSha256: sha256);
+
+        await _auditStore.SaveEvidenceAsync(evidence, cancellationToken);
+        return MapToDto(evidence);
+    }
+
+    public async Task<IReadOnlyList<EvidenceDto>> GetEvidencesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var list = await _auditStore.GetEvidencesAsync(cancellationToken);
+        return list.Select(MapToDto).ToArray();
+    }
+
+    public async Task<EvidenceDto?> GetEvidenceByIdAsync(
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        var ev = await _auditStore.GetEvidenceByIdAsync(id, cancellationToken);
+        return ev is null ? null : MapToDto(ev);
+    }
+
+    public async Task<ResetLabResponseDto> ResetLabAndAuditAsync(
+        string? scenarioId,
+        string actorId,
+        Guid correlationId,
+        CancellationToken cancellationToken = default)
+    {
+        await _auditStore.ResetAsync(cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+
+        await RecordEventAndEvaluateRulesAsync(
+            sessionId: Guid.NewGuid(),
+            correlationId: correlationId,
+            actorId: string.IsNullOrWhiteSpace(actorId) ? "presenter" : actorId,
+            action: "LabResetCompleted",
+            scenarioId: string.IsNullOrWhiteSpace(scenarioId) ? "all-scenarios" : scenarioId,
+            mode: SecurityMode.Secure,
+            severity: SecuritySeverity.Info,
+            ruleId: null,
+            httpStatusCode: 200,
+            durationMs: 5,
+            evidenceReference: null,
+            rawSummaryJson: "{\"resetStatus\":\"Ready\"}",
+            isSimulated: false,
+            timestampUtc: now,
+            cancellationToken: cancellationToken);
+
+        return new ResetLabResponseDto("Ready", now, correlationId);
+    }
+
     public static AuditEventDto MapToDto(AuditEvent e) =>
         new(
             e.Id,
@@ -233,4 +354,19 @@ public sealed class AuditPipelineService
             a.LastSeenUtc,
             a.AcknowledgedBy,
             a.AcknowledgedUtc);
+
+    public static ChecklistItemDto MapToDto(ChecklistItem c) =>
+        new(c.Id, c.Title, c.Category, c.IsCompleted, c.VerifiedBy, c.VerifiedAtUtc);
+
+    public static EvidenceDto MapToDto(Evidence e) =>
+        new(
+            e.Id,
+            e.ScenarioId,
+            e.Mode.ToString(),
+            e.CorrelationId,
+            e.CreatedAtUtc,
+            e.IsSimulated,
+            e.EvidenceType,
+            e.SanitizedPayloadJson,
+            e.ArtifactHashSha256);
 }

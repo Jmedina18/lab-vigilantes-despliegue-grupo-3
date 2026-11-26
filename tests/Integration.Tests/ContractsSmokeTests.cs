@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Integration.Tests;
 
+[Collection("ControlPlaneApiIntegration")]
 public sealed class AuditAndAlertsIntegrationTests : IClassFixture<WebApplicationFactory<Program>>
 {
     private readonly WebApplicationFactory<Program> _factory;

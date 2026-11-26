@@ -1,0 +1,27 @@
+@using Demo.Contracts
+
+<div class="soc-comparison-grid">
+    <div class="soc-comparison-col soc-col-vulnerable">
+        <div class="soc-col-header">
+            <SecurityBadge Code="ANTES" Label="MODO VULNERABLE" Variant="critical" />
+            <span class="soc-expected-tag">@Module.ExpectedVulnerableOutcome</span>
+        </div>
+        <CodeViewer Title="Configuración Insegura (Demo Plane)" Code="@Module.VulnerableConfigurationSnippet" Mode="vulnerable" />
+        <HttpResponseViewer Mode="Vulnerable" Execution="@VulnerableExecution" />
+    </div>
+
+    <div class="soc-comparison-col soc-col-secure">
+        <div class="soc-col-header">
+            <SecurityBadge Code="DESPUÉS" Label="MODO SEGURO (MITIGADO)" Variant="secure" />
+            <span class="soc-expected-tag">@Module.ExpectedSecureOutcome</span>
+        </div>
+        <CodeViewer Title="Configuración Endurecida (Control Preventivo)" Code="@Module.SecureConfigurationSnippet" Mode="secure" />
+        <HttpResponseViewer Mode="Secure" Execution="@SecureExecution" />
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PresentationModuleDto Module { get; set; } = default!;
+    [Parameter] public ScenarioExecutionResponseDto? VulnerableExecution { get; set; }
+    [Parameter] public ScenarioExecutionResponseDto? SecureExecution { get; set; }
+}

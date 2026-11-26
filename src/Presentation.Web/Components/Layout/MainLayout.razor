@@ -1,23 +1,39 @@
 ﻿@inherits LayoutComponentBase
+@using Presentation.Web.Services
+@using Presentation.Web.Components.Shared
+@implements IDisposable
+@inject PresentationStateService State
 
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
-    </div>
-
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
-        </div>
-
-        <article class="content px-4">
+<div class="soc-shell @(State.IsProjectorMode ? "soc-projector-mode" : "")">
+    <TopBar />
+    <div class="soc-body">
+        @if (!State.IsProjectorMode)
+        {
+            <Sidebar />
+        }
+        <main class="soc-main">
             @Body
-        </article>
-    </main>
+        </main>
+    </div>
+    <LiveEventConsole />
 </div>
 
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
+    Ha ocurrido un error inesperado en la interfaz.
+    <a href="." class="reload">Recargar</a>
     <span class="dismiss">🗙</span>
 </div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        State.OnStateChanged += HandleStateChanged;
+    }
+
+    private void HandleStateChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        State.OnStateChanged -= HandleStateChanged;
+    }
+}

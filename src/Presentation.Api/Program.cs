@@ -1,3 +1,4 @@
+using System.Text;
 using Application.Contracts;
 using Application.Services;
 using Demo.Contracts;
@@ -22,7 +23,6 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
-// Correlation ID middleware
 app.Use(async (context, next) =>
 {
     const string headerName = "X-Correlation-ID";
@@ -68,6 +68,52 @@ app.MapGet("/health/ready", (AuditPipelineService auditPipeline) =>
     }
 
     return Results.Ok(new { status = "LAB READY", auditStore = "Healthy", databaseEngine = "PostgreSQL" });
+});
+
+// Presentation Modules (MOD-00 to MOD-13)
+app.MapGet("/api/v1/modules", () => Results.Ok(PresentationCurriculumCatalog.GetAllModules()));
+app.MapGet("/api/v1/presentation/modules", () => Results.Ok(PresentationCurriculumCatalog.GetAllModules()));
+
+// Production Checklist (10 items)
+app.MapGet("/api/v1/checklist", async (AuditPipelineService auditPipeline, CancellationToken ct) =>
+{
+    var items = await auditPipeline.GetChecklistAsync(ct);
+    return Results.Ok(items);
+});
+
+app.MapPut("/api/v1/checklist/{id:int}", async (
+    int id,
+    HttpContext httpContext,
+    [FromBody] UpdateChecklistItemRequestDto request,
+    AuditPipelineService auditPipeline,
+    CancellationToken ct) =>
+{
+    try
+    {
+        var updated = await auditPipeline.UpdateChecklistItemAsync(
+            id,
+            request.IsCompleted,
+            string.IsNullOrWhiteSpace(request.ActorId) ? "presenter" : request.ActorId,
+            Guid.Empty,
+            GetCorrelationId(httpContext),
+            ct);
+
+        if (updated is null)
+        {
+            return Results.Problem(
+                title: "Elemento de checklist no encontrado.",
+                detail: $"El control #{id} no existe (debe estar entre 1 y 10).",
+                statusCode: StatusCodes.Status404NotFound,
+                type: "https://demo.local/problems/checklist-item-not-found",
+                instance: httpContext.Request.Path);
+        }
+
+        return Results.Ok(updated);
+    }
+    catch (AuditSubsystemDegradedException ex)
+    {
+        return CreateFailClosedProblem(httpContext, ex);
+    }
 });
 
 // Query Audit Events (canonical + Blueprint alias)
@@ -189,6 +235,59 @@ app.MapPost("/api/v1/alerts/{id:guid}/acknowledge", async (
     {
         return CreateFailClosedProblem(httpContext, ex);
     }
+});
+
+// Evidence Catalog & Sanitized Export
+app.MapGet("/api/v1/evidence", async (AuditPipelineService auditPipeline, CancellationToken ct) =>
+{
+    var list = await auditPipeline.GetEvidencesAsync(ct);
+    return Results.Ok(list);
+});
+
+app.MapGet("/api/v1/evidence/{id}/download", async (
+    string id,
+    string? format,
+    HttpContext httpContext,
+    AuditPipelineService auditPipeline,
+    CancellationToken ct) =>
+{
+    var evidence = await auditPipeline.GetEvidenceByIdAsync(id, ct);
+    if (evidence is null)
+    {
+        return Results.Problem(
+            title: "Evidencia no encontrada.",
+            detail: $"No existe el artefacto '{id}'.",
+            statusCode: StatusCodes.Status404NotFound,
+            type: "https://demo.local/problems/evidence-not-found",
+            instance: httpContext.Request.Path);
+    }
+
+    if (string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase))
+    {
+        var csv = new StringBuilder();
+        csv.AppendLine("Id,ScenarioId,Mode,CorrelationId,CreatedAtUtc,IsSimulated,ArtifactHashSha256,SanitizedPayload");
+        var escapedPayload = evidence.SanitizedPayloadJson.Replace("\"", "\"\"");
+        csv.AppendLine($"\"{evidence.Id}\",\"{evidence.ScenarioId}\",\"{evidence.Mode}\",\"{evidence.CorrelationId}\",\"{evidence.CreatedAtUtc:O}\",\"{evidence.IsSimulated}\",\"{evidence.ArtifactHashSha256}\",\"{escapedPayload}\"");
+        return Results.File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv", $"{evidence.Id}.csv");
+    }
+
+    return Results.Json(evidence);
+});
+
+// Reset Lab
+app.MapPost("/api/v1/lab/reset", async (
+    HttpContext httpContext,
+    [FromBody] ResetLabRequestDto? request,
+    AuditPipelineService auditPipeline,
+    CancellationToken ct) =>
+{
+    var result = await auditPipeline.ResetLabAndAuditAsync(
+        request?.ScenarioId,
+        request?.ActorId ?? "presenter",
+        GetCorrelationId(httpContext),
+        ct);
+
+    return Results.Ok(result);
 });
 
 app.MapHub<SecurityEventsHub>("/hubs/events");
