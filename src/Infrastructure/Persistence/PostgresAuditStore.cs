@@ -11,7 +11,9 @@ public sealed class PostgresAuditStore : IAuditStore
 {
     private readonly IDbContextFactory<ControlPlaneDbContext> _dbFactory;
     private readonly SemaphoreSlim _appendLock = new(1, 1);
+    private readonly SemaphoreSlim _schemaLock = new(1, 1);
     private volatile bool _simulatedFailure;
+    private volatile bool _schemaInitialized;
 
     public PostgresAuditStore(IDbContextFactory<ControlPlaneDbContext> dbFactory)
     {
@@ -22,6 +24,29 @@ public sealed class PostgresAuditStore : IAuditStore
 
     public void SetSimulatedFailure(bool simulateFailure) =>
         _simulatedFailure = simulateFailure;
+
+    private async Task<ControlPlaneDbContext> CreateDbContextWithSchemaAsync(CancellationToken cancellationToken)
+    {
+        var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        if (!_schemaInitialized)
+        {
+            await _schemaLock.WaitAsync(cancellationToken);
+            try
+            {
+                if (!_schemaInitialized)
+                {
+                    await db.Database.EnsureCreatedAsync(cancellationToken);
+                    _schemaInitialized = true;
+                }
+            }
+            finally
+            {
+                _schemaLock.Release();
+            }
+        }
+
+        return db;
+    }
 
     public async Task<AuditEvent> AppendEventAsync(
         Guid sessionId,
@@ -47,8 +72,7 @@ public sealed class PostgresAuditStore : IAuditStore
         {
             EnsureAvailable();
 
-            await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
-            await db.Database.EnsureCreatedAsync(cancellationToken);
+            await using var db = await CreateDbContextWithSchemaAsync(cancellationToken);
 
             var lastEvent = await db.AuditEvents
                 .AsNoTracking()
@@ -97,7 +121,7 @@ public sealed class PostgresAuditStore : IAuditStore
         AuditEventFilter? filter = null,
         CancellationToken cancellationToken = default)
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var db = await CreateDbContextWithSchemaAsync(cancellationToken);
         var query = db.AuditEvents.AsNoTracking().AsQueryable();
 
         if (filter is not null)
@@ -133,7 +157,7 @@ public sealed class PostgresAuditStore : IAuditStore
         AlertStatus? status = null,
         CancellationToken cancellationToken = default)
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var db = await CreateDbContextWithSchemaAsync(cancellationToken);
         var query = db.SecurityAlerts.AsNoTracking().AsQueryable();
 
         if (status.HasValue)
@@ -150,7 +174,7 @@ public sealed class PostgresAuditStore : IAuditStore
         Guid alertId,
         CancellationToken cancellationToken = default)
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var db = await CreateDbContextWithSchemaAsync(cancellationToken);
         return await db.SecurityAlerts
             .AsNoTracking()
             .FirstOrDefaultAsync(a => a.Id == alertId, cancellationToken);
@@ -162,7 +186,7 @@ public sealed class PostgresAuditStore : IAuditStore
     {
         EnsureAvailable();
 
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var db = await CreateDbContextWithSchemaAsync(cancellationToken);
         var exists = await db.SecurityAlerts.AnyAsync(a => a.Id == alert.Id, cancellationToken);
         if (exists)
         {
@@ -232,7 +256,7 @@ public sealed class PostgresAuditStore : IAuditStore
     public async Task<IReadOnlyList<Evidence>> GetEvidencesAsync(
         CancellationToken cancellationToken = default)
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var db = await CreateDbContextWithSchemaAsync(cancellationToken);
         return await db.Evidences
             .AsNoTracking()
             .OrderByDescending(e => e.CreatedAtUtc)
@@ -243,7 +267,7 @@ public sealed class PostgresAuditStore : IAuditStore
         string id,
         CancellationToken cancellationToken = default)
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var db = await CreateDbContextWithSchemaAsync(cancellationToken);
         return await db.Evidences
             .AsNoTracking()
             .FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
@@ -255,7 +279,7 @@ public sealed class PostgresAuditStore : IAuditStore
     {
         EnsureAvailable();
 
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var db = await CreateDbContextWithSchemaAsync(cancellationToken);
         var exists = await db.Evidences.AnyAsync(e => e.Id == evidence.Id, cancellationToken);
         if (exists)
         {
@@ -274,7 +298,7 @@ public sealed class PostgresAuditStore : IAuditStore
         string modifiedAction,
         CancellationToken cancellationToken = default)
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var db = await CreateDbContextWithSchemaAsync(cancellationToken);
         var existing = await db.AuditEvents.FirstOrDefaultAsync(e => e.Id == eventId, cancellationToken)
             ?? throw new InvalidOperationException($"AuditEvent '{eventId}' not found.");
 

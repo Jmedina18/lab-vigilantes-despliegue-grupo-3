@@ -188,11 +188,7 @@ public sealed class ScenarioOrchestrator
         }
         finally
         {
-            if (_scenarioStates.GetValueOrDefault(scenario.Id) != ScenarioStatus.Running)
-            {
-                _scenarioStates[scenario.Id] = ScenarioStatus.Ready;
-            }
-
+            _scenarioStates[scenario.Id] = ScenarioStatus.Ready;
             gate.Release();
         }
     }

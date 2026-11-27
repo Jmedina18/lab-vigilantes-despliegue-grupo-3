@@ -19,28 +19,21 @@
         @if (!string.IsNullOrWhiteSpace(Module.ScenarioId))
         {
             <div class="soc-runner-actions">
-                <button type="button"
-                        class="soc-btn soc-btn-vuln"
-                        disabled="@(State.IsAuditDegraded || _isVulnRunning || _isSecRunning)"
-                        @onclick="ExecuteVulnerableAsync">
+                <button type="button" class="soc-btn soc-btn-vuln"
+                    disabled="@(State.IsAuditDegraded || _isVulnRunning || _isSecRunning)"
+                    @onclick="ExecuteVulnerableAsync">
                     ▶ Ejecutar vulnerable
                 </button>
-                <button type="button"
-                        class="soc-btn soc-btn-sec"
-                        disabled="@(State.IsAuditDegraded || _isVulnRunning || _isSecRunning)"
-                        @onclick="ExecuteSecureAsync">
+                <button type="button" class="soc-btn soc-btn-sec"
+                    disabled="@(State.IsAuditDegraded || _isVulnRunning || _isSecRunning)" @onclick="ExecuteSecureAsync">
                     ✓ Ejecutar seguro
                 </button>
-                <button type="button"
-                        class="soc-btn soc-btn-neutral"
-                        disabled="@(State.IsAuditDegraded || _isVulnRunning || _isSecRunning)"
-                        @onclick="ExecuteBothAsync">
+                <button type="button" class="soc-btn soc-btn-neutral"
+                    disabled="@(State.IsAuditDegraded || _isVulnRunning || _isSecRunning)" @onclick="ExecuteBothAsync">
                     ⇄ Ejecutar ambos
                 </button>
-                <button type="button"
-                        class="soc-btn soc-btn-neutral"
-                        disabled="@(_isVulnRunning || _isSecRunning)"
-                        @onclick="ClearOutputs">
+                <button type="button" class="soc-btn soc-btn-neutral" disabled="@(_isVulnRunning || _isSecRunning)"
+                    @onclick="ClearOutputs">
                     🧹 Limpiar salida
                 </button>
             </div>
@@ -56,16 +49,22 @@
             </div>
             <div class="soc-case-item">
                 <strong>2. Qué técnica o exposición permite</strong>
-                <p>@(string.IsNullOrWhiteSpace(Module.AllowedTechniqueSummary) ? Module.ExpectedVulnerableOutcome : Module.AllowedTechniqueSummary)</p>
+                <p>@(string.IsNullOrWhiteSpace(Module.AllowedTechniqueSummary) ? Module.ExpectedVulnerableOutcome :
+                         Module.AllowedTechniqueSummary)</p>
             </div>
             <div class="soc-case-item">
                 <strong>3. Comando de prueba (Cerrado por IDemoScenario)</strong>
-                <p>La interfaz muestra la sintaxis equivalente de PowerShell, pero envía únicamente <code>ScenarioId="@(Module.ScenarioId ?? "N/A")"</code> y <code>Mode</code> al <code>ScenarioOrchestrator</code> (sin permitir edición ni ejecución arbitraria).</p>
+                <p>La interfaz muestra la sintaxis equivalente de PowerShell, pero envía únicamente
+                    <code>ScenarioId="@(Module.ScenarioId ?? "N/A")"</code> y <code>Mode</code> al
+                    <code>ScenarioOrchestrator</code> (sin permitir edición ni ejecución arbitraria).
+                </p>
             </div>
         </div>
         <div class="soc-comparison-grid">
-            <CodeViewer Title="Configuración Vulnerable (Demo Plane)" Code="@Module.VulnerableConfigurationSnippet" Mode="vulnerable" />
-            <CodeViewer Title="Configuración Segura (Mitigación)" Code="@Module.SecureConfigurationSnippet" Mode="secure" />
+            <CodeViewer Title="Configuración Vulnerable (Demo Plane)" Code="@Module.VulnerableConfigurationSnippet"
+                Mode="vulnerable" />
+            <CodeViewer Title="Configuración Segura (Mitigación)" Code="@Module.SecureConfigurationSnippet"
+                Mode="secure" />
         </div>
     </section>
 
@@ -75,21 +74,13 @@
         <section class="soc-card">
             <h2 class="soc-card-title">Terminales de Verificación en Vivo (Control Plane → Contenedores Internos)</h2>
             <div class="soc-comparison-grid">
-                <ScenarioTerminal Mode="Vulnerable"
-                                  Command="@GetCommandForMode("Vulnerable")"
-                                  Execution="@_vulnerableRun"
-                                  IsRunning="@_isVulnRunning"
-                                  IsDisabled="@State.IsAuditDegraded"
-                                  ErrorMessage="@_vulnError"
-                                  OnExecuteClicked="ExecuteVulnerableAsync" />
+                <ScenarioTerminal Mode="Vulnerable" Command="@GetCommandForMode("Vulnerable")" Execution="@_vulnerableRun"
+                    IsRunning="@_isVulnRunning" IsDisabled="@State.IsAuditDegraded" ErrorMessage="@_vulnError"
+                    OnExecuteClicked="ExecuteVulnerableAsync" />
 
-                <ScenarioTerminal Mode="Secure"
-                                  Command="@GetCommandForMode("Secure")"
-                                  Execution="@_secureRun"
-                                  IsRunning="@_isSecRunning"
-                                  IsDisabled="@State.IsAuditDegraded"
-                                  ErrorMessage="@_secError"
-                                  OnExecuteClicked="ExecuteSecureAsync" />
+                <ScenarioTerminal Mode="Secure" Command="@GetCommandForMode("Secure")" Execution="@_secureRun"
+                    IsRunning="@_isSecRunning" IsDisabled="@State.IsAuditDegraded" ErrorMessage="@_secError"
+                    OnExecuteClicked="ExecuteSecureAsync" />
             </div>
         </section>
     }
@@ -99,7 +90,8 @@
         <div class="soc-case-grid">
             <div class="soc-case-item">
                 <strong>Diferencia observada (Vulnerable vs. Seguro)</strong>
-                <p><strong>Vulnerable:</strong> @(_vulnerableRun?.ObservationSummary ?? Module.ExpectedVulnerableOutcome)</p>
+                <p><strong>Vulnerable:</strong> @(_vulnerableRun?.ObservationSummary ??
+                    Module.ExpectedVulnerableOutcome)</p>
                 <p><strong>Seguro:</strong> @(_secureRun?.ObservationSummary ?? Module.ExpectedSecureOutcome)</p>
             </div>
             <div class="soc-case-item">
@@ -109,7 +101,8 @@
         </div>
 
         <div class="soc-case-header">
-            <h2 class="soc-card-title">Caso Real Documentado: @Module.CaseStudy.IncidentTitle (@Module.CaseStudy.Year)</h2>
+            <h2 class="soc-card-title">Caso Real Documentado: @Module.CaseStudy.IncidentTitle (@Module.CaseStudy.Year)
+            </h2>
             <SecurityBadge Code="INCIDENTE DOCUMENTADO" Label="CASO HISTÓRICO" Variant="warning" />
         </div>
         <div class="soc-case-grid">
@@ -168,19 +161,19 @@
     {
         var isVuln = string.Equals(mode, "Vulnerable", StringComparison.OrdinalIgnoreCase);
         var display = isVuln
-            ? (!string.IsNullOrWhiteSpace(Module.VulnerableDisplayCommand)
-                ? Module.VulnerableDisplayCommand
-                : $"Invoke-DemoScenario -ScenarioId \"{Module.ScenarioId}\" -Mode Vulnerable")
-            : (!string.IsNullOrWhiteSpace(Module.SecureDisplayCommand)
-                ? Module.SecureDisplayCommand
-                : $"Invoke-DemoScenario -ScenarioId \"{Module.ScenarioId}\" -Mode Secure");
+        ? (!string.IsNullOrWhiteSpace(Module.VulnerableDisplayCommand)
+        ? Module.VulnerableDisplayCommand
+        : $"Invoke-DemoScenario -ScenarioId \"{Module.ScenarioId}\" -Mode Vulnerable")
+        : (!string.IsNullOrWhiteSpace(Module.SecureDisplayCommand)
+        ? Module.SecureDisplayCommand
+        : $"Invoke-DemoScenario -ScenarioId \"{Module.ScenarioId}\" -Mode Secure");
 
         return new ScenarioCommand(
-            DisplayCommand: display,
-            ScenarioId: Module.ScenarioId ?? Module.Code,
-            Mode: mode,
-            ExecutorType: Module.ExecutorType,
-            IsEditable: false);
+        DisplayCommand: display,
+        ScenarioId: Module.ScenarioId ?? Module.Code,
+        Mode: mode,
+        ExecutorType: Module.ExecutorType,
+        IsEditable: false);
     }
 
     private async Task ExecuteVulnerableAsync()

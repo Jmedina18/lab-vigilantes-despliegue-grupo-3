@@ -3,16 +3,12 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 COPY global.json Directory.Build.props Directory.Packages.props ./
-COPY src/Domain/Domain.csproj src/Domain/
 COPY src/Demo.Contracts/Demo.Contracts.csproj src/Demo.Contracts/
-COPY src/Application/Application.csproj src/Application/
 COPY src/Presentation.Web/Presentation.Web.csproj src/Presentation.Web/
 
 RUN dotnet restore src/Presentation.Web/Presentation.Web.csproj
 
-COPY src/Domain/ src/Domain/
 COPY src/Demo.Contracts/ src/Demo.Contracts/
-COPY src/Application/ src/Application/
 COPY src/Presentation.Web/ src/Presentation.Web/
 
 RUN dotnet publish src/Presentation.Web/Presentation.Web.csproj -c Release -o /app/publish /p:UseAppHost=false

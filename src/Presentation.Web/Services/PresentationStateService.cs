@@ -27,6 +27,11 @@ public sealed class PresentationStateService
     {
         _httpClientFactory = httpClientFactory;
         SeedDefaultChecklist();
+        _ = Task.Run(async () =>
+        {
+            await RefreshFromControlApiAsync();
+            NotifyStateChanged();
+        });
     }
 
     public IReadOnlyList<PresentationModuleDto> GetModules() => StaticModules;
@@ -162,34 +167,41 @@ public sealed class PresentationStateService
 
     public async Task RefreshFromControlApiAsync(CancellationToken cancellationToken = default)
     {
-        var client = _httpClientFactory.CreateClient("ControlPlaneApi");
-
-        var events = await client.GetFromJsonAsync<List<AuditEventDto>>("/api/v1/audit/events", cancellationToken);
-        if (events is not null)
+        try
         {
-            _cachedEvents.Clear();
-            _cachedEvents.AddRange(events);
+            var client = _httpClientFactory.CreateClient("ControlPlaneApi");
+
+            var events = await client.GetFromJsonAsync<List<AuditEventDto>>("/api/v1/audit/events", cancellationToken);
+            if (events is not null)
+            {
+                _cachedEvents.Clear();
+                _cachedEvents.AddRange(events);
+            }
+
+            var alerts = await client.GetFromJsonAsync<List<SecurityAlertDto>>("/api/v1/alerts", cancellationToken);
+            if (alerts is not null)
+            {
+                _cachedAlerts.Clear();
+                _cachedAlerts.AddRange(alerts);
+            }
+
+            var evidences = await client.GetFromJsonAsync<List<EvidenceDto>>("/api/v1/evidence", cancellationToken);
+            if (evidences is not null)
+            {
+                _cachedEvidences.Clear();
+                _cachedEvidences.AddRange(evidences);
+            }
+
+            var checklist = await client.GetFromJsonAsync<List<ChecklistItemDto>>("/api/v1/checklist", cancellationToken);
+            if (checklist is not null && checklist.Count == 10)
+            {
+                _cachedChecklist.Clear();
+                _cachedChecklist.AddRange(checklist);
+            }
         }
-
-        var alerts = await client.GetFromJsonAsync<List<SecurityAlertDto>>("/api/v1/alerts", cancellationToken);
-        if (alerts is not null)
+        catch
         {
-            _cachedAlerts.Clear();
-            _cachedAlerts.AddRange(alerts);
-        }
-
-        var evidences = await client.GetFromJsonAsync<List<EvidenceDto>>("/api/v1/evidence", cancellationToken);
-        if (evidences is not null)
-        {
-            _cachedEvidences.Clear();
-            _cachedEvidences.AddRange(evidences);
-        }
-
-        var checklist = await client.GetFromJsonAsync<List<ChecklistItemDto>>("/api/v1/checklist", cancellationToken);
-        if (checklist is not null && checklist.Count == 10)
-        {
-            _cachedChecklist.Clear();
-            _cachedChecklist.AddRange(checklist);
+            // Keep existing cached state if refresh fails transiently
         }
     }
 
