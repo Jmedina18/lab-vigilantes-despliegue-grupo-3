@@ -53,11 +53,22 @@
                          Module.AllowedTechniqueSummary)</p>
             </div>
             <div class="soc-case-item">
-                <strong>3. Comando de prueba (Cerrado por IDemoScenario)</strong>
-                <p>La interfaz muestra la sintaxis equivalente de PowerShell, pero envía únicamente
-                    <code>ScenarioId="@(Module.ScenarioId ?? "N/A")"</code> y <code>Mode</code> al
-                    <code>ScenarioOrchestrator</code> (sin permitir edición ni ejecución arbitraria).
-                </p>
+                @if (Module.Code is "MOD-00" or "MOD-01")
+                {
+                    <strong>3. Frontera de Ejecución (Cerrada por IDemoScenario)</strong>
+                    <p>La terminal visual presenta la sintaxis equivalente de PowerShell para fines didácticos, pero el navegador envía únicamente <code>ScenarioId</code> y <code>Mode</code> al <code>ScenarioOrchestrator</code> (sin permitir edición ni ejecución arbitraria de comandos o URLs).</p>
+                }
+                else if (!string.IsNullOrWhiteSpace(Module.VulnerableDisplayCommand))
+                {
+                    <strong>3. Comando y prueba de verificación</strong>
+                    <p><strong>Vulnerable:</strong> <code>@Module.VulnerableDisplayCommand</code></p>
+                    <p><strong>Seguro:</strong> <code>@Module.SecureDisplayCommand</code></p>
+                }
+                else
+                {
+                    <strong>3. Verificación en el módulo</strong>
+                    <p>Evaluación determinista y trazabilidad en PostgreSQL mediante eventos encadenados con SHA-256.</p>
+                }
             </div>
         </div>
         <div class="soc-comparison-grid">

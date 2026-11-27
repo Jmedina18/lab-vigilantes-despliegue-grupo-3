@@ -14,28 +14,30 @@ builder.Services.AddOpenApi();
 var app = builder.Build();
 
 // Deliberately vulnerable configuration (Demo Plane ONLY):
-// 1. Swagger / OpenAPI enabled unconditionally even when Environment == Production
+// 0. Deliberately exposes server and framework headers on all responses (including 500 exceptions)
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        context.Response.Headers["Server"] = "Kestrel/10.0-VulnerableLab";
+        context.Response.Headers["X-Powered-By"] = "ASP.NET Core 10.0 (Debug Profile)";
+        return Task.CompletedTask;
+    });
+    await next();
+});
+
+// 1. DeveloperExceptionPage enabled unconditionally in Production (leaks stack trace & exception message)
+app.UseDeveloperExceptionPage();
+
+// 2. Swagger / OpenAPI enabled unconditionally even when Environment == Production
 app.MapOpenApi();
 app.MapGet("/swagger/index.html", () =>
     Results.Content("<html><body><h1>Vulnerable.Api Swagger UI (ENABLED IN PRODUCTION)</h1></body></html>", "text/html"));
 
-// 2. Deliberately exposes server and framework headers
-app.Use(async (context, next) =>
-{
-    context.Response.Headers["Server"] = "Kestrel/10.0-VulnerableLab";
-    context.Response.Headers["X-Powered-By"] = "ASP.NET Core 10.0 (Debug Profile)";
-    await next();
-});
-
-// 3. Detailed internal error endpoint (stack trace + connection metadata exposure)
-app.MapGet("/demo/error", () =>
-    Results.Text(
-        "500 Internal Server Error\n" +
-        "System.InvalidOperationException: Payment gateway timeout in Demo.PaymentService.ChargeAsync()\n" +
-        "   at Demo.PaymentService.ChargeAsync() in C:\\srv\\demo\\PaymentService.cs:line 84\n" +
-        "   ConnectionString: Host=demo-postgres;Database=demo-db;Username=demo_admin",
-        contentType: "text/plain",
-        statusCode: StatusCodes.Status500InternalServerError));
+// 3. Real unhandled exception thrown by endpoint; UseDeveloperExceptionPage leaks stack trace + connection metadata
+app.MapGet("/demo/error", string () =>
+    throw new InvalidOperationException(
+        "Payment gateway timeout in Demo.PaymentService.ChargeAsync() [ConnectionString: Host=demo-postgres;Database=demo-db;Username=demo_admin]"));
 
 // 4. Endpoint without rate limiting
 app.MapGet("/demo/rate-limit", () =>

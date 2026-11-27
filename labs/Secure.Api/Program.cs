@@ -63,15 +63,25 @@ app.Use(async (context, next) =>
     await next();
 });
 
+// 3. Global ExceptionHandler middleware returning sanitized RFC 9457 ProblemDetails (zero stack trace or DB disclosure)
+app.UseExceptionHandler(exceptionApp =>
+{
+    exceptionApp.Run(async context =>
+    {
+        await Results.Problem(
+            title: "No fue posible procesar la solicitud.",
+            statusCode: StatusCodes.Status500InternalServerError,
+            type: "https://demo.local/problems/internal-error",
+            instance: $"/requests/{Guid.NewGuid():N}").ExecuteAsync(context);
+    });
+});
+
 app.UseRateLimiter();
 
-// 3. Sanitized RFC 9457 ProblemDetails error response (zero stack trace or internal DB disclosure)
-app.MapGet("/demo/error", (HttpContext httpContext) =>
-    Results.Problem(
-        title: "No fue posible procesar la solicitud.",
-        statusCode: StatusCodes.Status500InternalServerError,
-        type: "https://demo.local/problems/internal-error",
-        instance: $"/requests/{Guid.NewGuid():N}"));
+// Throws the exact same InvalidOperationException as Vulnerable.Api, caught and sanitized by UseExceptionHandler
+app.MapGet("/demo/error", string () =>
+    throw new InvalidOperationException(
+        "Payment gateway timeout in Demo.PaymentService.ChargeAsync() [ConnectionString: Host=demo-postgres;Database=demo-db;Username=demo_admin]"));
 
 // 4. Rate-limited endpoint (returns 429 on 6th request within 10s)
 app.MapGet("/demo/rate-limit", () =>
