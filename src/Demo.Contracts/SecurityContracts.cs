@@ -15,6 +15,30 @@ public static class SecurityRuleIds
     public const string AuditIntegrityOrWriterDegraded = "SEC-LOG-001";
 }
 
+public enum EvidenceOriginType
+{
+    Real = 0,
+    Fixture = 1,
+    ConfigurationAnalysis = 2
+}
+
+public sealed record ScenarioCommand(
+    string DisplayCommand,
+    string ScenarioId,
+    string Mode,
+    string ExecutorType,
+    bool IsEditable = false);
+
+public sealed record CommandExecutionResult(
+    string Command,
+    int ExitCode,
+    int HttpStatus,
+    string StandardOutput,
+    string StandardError,
+    long DurationMs,
+    Guid CorrelationId,
+    string EvidenceType);
+
 public sealed record RealWorldCaseStudyDto(
     string IncidentTitle,
     string Year,
@@ -38,7 +62,11 @@ public sealed record PresentationModuleDto(
     string ExpectedVulnerableOutcome,
     string ExpectedSecureOutcome,
     string KeyTakeaway,
-    RealWorldCaseStudyDto CaseStudy);
+    RealWorldCaseStudyDto CaseStudy,
+    string VulnerableDisplayCommand = "",
+    string SecureDisplayCommand = "",
+    string ExecutorType = "HttpScenarioExecutor",
+    string AllowedTechniqueSummary = "");
 
 public sealed record ScenarioSummaryDto(
     string Id,
@@ -64,7 +92,9 @@ public sealed record ScenarioExecutionResponseDto(
     string? EvidenceId,
     string? TriggeredRuleId,
     string? ObservationSummary = null,
-    string? SanitizedPayloadJson = null);
+    string? SanitizedPayloadJson = null,
+    CommandExecutionResult? TerminalResult = null,
+    string? EvidenceOrigin = null);
 
 public sealed record AuditEventDto(
     Guid Id,

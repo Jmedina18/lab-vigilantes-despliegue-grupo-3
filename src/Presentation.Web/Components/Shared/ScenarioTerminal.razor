@@ -1,0 +1,120 @@
+@using Demo.Contracts
+
+<div class="soc-terminal @(Mode == "Vulnerable" ? "soc-terminal-vuln" : "soc-terminal-sec")">
+    <div class="soc-terminal-topbar">
+        <div class="soc-terminal-dots">
+            <span class="term-dot dot-r"></span>
+            <span class="term-dot dot-y"></span>
+            <span class="term-dot dot-g"></span>
+            <strong class="soc-terminal-title">PowerShell · @(Mode == "Vulnerable" ? "Entorno Vulnerable (vulnerable-api:8080)" : "Entorno Seguro (secure-api:8080)")</strong>
+        </div>
+        <div class="soc-terminal-badges">
+            <SecurityBadge Code="ESTADO" Label="@GetStatusLabel()" Variant="@GetStatusVariant()" />
+            @if (Execution is not null)
+            {
+                <SecurityBadge Code="ORIGEN" Label="@GetOriginLabel(Execution.EvidenceOrigin)" Variant="@GetOriginVariant(Execution.EvidenceOrigin)" />
+            }
+        </div>
+    </div>
+
+    <div class="soc-terminal-cmdbar">
+        <div class="soc-terminal-prompt" title="Comando de sólo lectura pre-registrado en IDemoScenario (IsEditable = false)">
+            <span class="prompt-prefix">PS C:\Vigilantes&gt;</span>
+            <code class="prompt-command">@Command.DisplayCommand</code>
+        </div>
+        <button type="button"
+                class="soc-btn @(Mode == "Vulnerable" ? "soc-btn-vuln" : "soc-btn-sec")"
+                disabled="@(IsDisabled || IsRunning)"
+                @onclick="OnExecuteClicked">
+            @(IsRunning ? "⏳ Ejecutando..." : $"▶ Ejecutar ({Mode})")
+        </button>
+    </div>
+
+    @if (Execution is not null)
+    {
+        <div class="soc-terminal-meta">
+            <span><strong>HTTP Status:</strong> @(Execution.TerminalResult?.HttpStatus ?? Execution.HttpStatusObserved ?? 200)</span>
+            <span><strong>ExitCode:</strong> @(Execution.TerminalResult?.ExitCode ?? 0)</span>
+            <span><strong>Duración:</strong> @(Execution.TerminalResult?.DurationMs ?? Execution.DurationMs ?? 0) ms</span>
+            <span><strong>CorrelationId:</strong> @Execution.CorrelationId.ToString("D")</span>
+            <span><strong>Executor:</strong> @Command.ExecutorType</span>
+            @if (!string.IsNullOrWhiteSpace(Execution.TriggeredRuleId))
+            {
+                <SecurityBadge Code="@Execution.TriggeredRuleId" Label="REGLA DISPARADA" Variant="warning" />
+            }
+        </div>
+    }
+
+    <div class="soc-terminal-screen">
+        @if (IsRunning)
+        {
+            <pre class="soc-terminal-stdout">PS C:\Vigilantes&gt; @Command.DisplayCommand
+Conectando desde Presentation.Api hacia el contenedor interno (@Mode)...</pre>
+        }
+        else if (!string.IsNullOrWhiteSpace(ErrorMessage))
+        {
+            <pre class="soc-terminal-stderr">[ERROR DE EJECUCIÓN REAL - SIN FALLBACK SILENCIOSO]
+@ErrorMessage</pre>
+        }
+        else if (Execution?.TerminalResult is not null)
+        {
+            <pre class="soc-terminal-stdout">@Execution.TerminalResult.StandardOutput</pre>
+            @if (!string.IsNullOrWhiteSpace(Execution.TerminalResult.StandardError))
+            {
+                <pre class="soc-terminal-stderr">@Execution.TerminalResult.StandardError</pre>
+            }
+        }
+        else if (Execution is not null)
+        {
+            <pre class="soc-terminal-stdout">PS C:\Vigilantes&gt; @Command.DisplayCommand
+@Execution.SanitizedPayloadJson</pre>
+        }
+        else
+        {
+            <pre class="soc-terminal-placeholder">PS C:\Vigilantes&gt; @Command.DisplayCommand
+# Terminal lista (IsEditable = false). Pulse "Ejecutar (@Mode)" para enviar ScenarioId="@Command.ScenarioId" y Mode="@Mode" al ScenarioOrchestrator.</pre>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Mode { get; set; } = "Vulnerable";
+    [Parameter, EditorRequired] public ScenarioCommand Command { get; set; } = default!;
+    [Parameter] public ScenarioExecutionResponseDto? Execution { get; set; }
+    [Parameter] public bool IsRunning { get; set; }
+    [Parameter] public bool IsDisabled { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
+    [Parameter] public EventCallback OnExecuteClicked { get; set; }
+
+    private string GetStatusLabel()
+    {
+        if (IsRunning) return "EJECUTANDO";
+        if (!string.IsNullOrWhiteSpace(ErrorMessage)) return "ERROR";
+        if (Execution is not null) return "COMPLETADO";
+        return "PREPARADO";
+    }
+
+    private string GetStatusVariant()
+    {
+        if (IsRunning) return "warning";
+        if (!string.IsNullOrWhiteSpace(ErrorMessage)) return "critical";
+        if (Execution is not null) return "secure";
+        return "info";
+    }
+
+    private static string GetOriginLabel(string? origin) => origin switch
+    {
+        nameof(EvidenceOriginType.Real) => "REAL (CONTENEDOR INTERNO)",
+        nameof(EvidenceOriginType.Fixture) => "ARTEFACTO LOCAL (FIXTURE)",
+        nameof(EvidenceOriginType.ConfigurationAnalysis) => "ARTEFACTO LOCAL (CONFIG ANALYSIS)",
+        _ => "SIMULADO"
+    };
+
+    private static string GetOriginVariant(string? origin) => origin switch
+    {
+        nameof(EvidenceOriginType.Real) => "secure",
+        nameof(EvidenceOriginType.Fixture) => "warning",
+        nameof(EvidenceOriginType.ConfigurationAnalysis) => "info",
+        _ => "warning"
+    };
+}

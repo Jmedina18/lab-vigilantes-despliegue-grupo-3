@@ -11,7 +11,16 @@
             <h1 class="soc-module-title">Centro de Alertas de Seguridad (Deduplicación 30s)</h1>
         </div>
     </div>
+    <section class="soc-card">
+        <h2 class="soc-card-title">1. Del evento a una alerta accionable</h2>
+        <p class="soc-theory-text">@State.GetModule("MOD-12").TheorySummary</p>
+    </section>
+    <PresentationGuide Module="@State.GetModule("MOD-12")" />
+    <section class="soc-card">
+        <h2 class="soc-card-title">2. Alertas observadas en esta sesión</h2>
+        <p class="soc-source-note">Una ocurrencia repetida dentro de 30 segundos incrementa el contador; reconocerla registra responsabilidad, pero no elimina la evidencia.</p>
     <AlertPanel />
+    </section>
 </div>
 
 @code {

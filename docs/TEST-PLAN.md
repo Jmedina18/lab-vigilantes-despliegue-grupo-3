@@ -54,3 +54,16 @@ Esta matriz unifica las pruebas `UT-01..03`, `IT-01..07`, `E2E-01` y `SEC-01..04
 2. **Cero advertencias de compilación** (`TreatWarningsAsErrors=true`).
 3. **Cobertura mínima objetivo del 80%** en las capas `Domain` y `Application`.
 4. **Cero dependencias directas prohibidas** en `Architecture.Tests`.
+
+
+---
+
+## 4. Verificación de Ejecutores Controlados y Sin Ejecución Arbitraria
+
+| Ejecutor | Prueba Automatizada | Validación Exacta |
+| --- | --- | --- |
+| `HttpScenarioExecutor` (`MOD-02`, `MOD-04`, `MOD-06`, `MOD-08`) | `Orchestrator_ExecutesAll10Scenarios_AgainstRealDemoPlaneAndArtifacts...` + `HttpScenarioExecutor_RejectsArbitraryHosts_AndArbitraryPaths` | Error: stack trace + headers (`Server`, `X-Powered-By`) vs. RFC 9457 `ProblemDetails` + `nosniff`. Swagger: `200` vs. `404`. JWT: `200` vs. `401`. Secretos: `appsettings.json` vs. `/run/secrets/stripe_key` (`ISecretProvider`). Rechaza cualquier host distinto de `vulnerable-api` / `secure-api`. |
+| `BurstHttpScenarioExecutor` (`MOD-05`) | `Orchestrator_ExecutesAll10Scenarios...` (`rate-limiting`) | 6 solicitudes HTTP reales a `/demo/rate-limit`: `200×6` en `Vulnerable.Api` vs. `200×5 + 429` en `Secure.Api`. |
+| `ConfigurationAnalysisExecutor` (`MOD-03`, `MOD-09`) | `Orchestrator_ExecutesAll10Scenarios...` (`docker-exposed-ports`, `cicd-pipeline-gate`) | Inspección real de `compose.yaml` (`internal: true`, `127.0.0.1`) y `.github/workflows/*.yml` (`permissions: contents: read`, SHA pinning de 40 caracteres). Origen: `ConfigurationAnalysis`. |
+| `ArtifactInspectionExecutor` (`MOD-07`) | `Orchestrator_ExecutesAll10Scenarios...` (`dependency-vulnerability-scan`) | Inspección de `evidence/samples/nuget-audit.json`, `dependency-check.json`, `sbom.spdx.json` y `trivy-image.json`. Origen: `Fixture`. |
+| `AuditIntegrityExecutor` (`MOD-11`) | `Orchestrator_ExecutesAll10Scenarios...` (`audit-integrity`) | Verificación real de PostgreSQL y cadena SHA-256 (`RecordHash = SHA256(CanonicalPayload || PreviousHash)`). Origen: `Real`. |

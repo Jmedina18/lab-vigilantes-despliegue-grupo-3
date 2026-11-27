@@ -1,0 +1,267 @@
+using System.Diagnostics;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using Application.Contracts;
+using Application.Services;
+using Demo.Contracts;
+using Domain.Enums;
+
+namespace Infrastructure.Scenarios.Executors;
+
+public sealed class HttpScenarioExecutor : IDemoScenario
+{
+    public const string VulnerableClientName = "VulnerableApi";
+    public const string SecureClientName = "SecureApi";
+
+    private static readonly HashSet<string> AllowedHosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "vulnerable-api",
+        "secure-api",
+        "localhost",
+        "127.0.0.1"
+    };
+
+    private static readonly HashSet<string> AllowedPaths = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "/demo/error",
+        "/swagger/index.html",
+        "/demo/protected",
+        "/demo/secret-status",
+        "/health/live"
+    };
+
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly string _relativePath;
+    private readonly string _vulnerableDisplayCommand;
+    private readonly string _secureDisplayCommand;
+    private readonly string? _vulnerableRuleId;
+    private readonly string? _secureRuleId;
+    private readonly bool _attachUntrustedAudienceJwt;
+
+    public string Id { get; }
+    public string Name { get; }
+    public string ModuleId { get; }
+
+    public HttpScenarioExecutor(
+        string id,
+        string name,
+        string moduleId,
+        string relativePath,
+        string vulnerableDisplayCommand,
+        string secureDisplayCommand,
+        string? vulnerableRuleId,
+        string? secureRuleId,
+        IHttpClientFactory httpClientFactory,
+        bool attachUntrustedAudienceJwt = false)
+    {
+        if (!AllowedPaths.Contains(relativePath))
+        {
+            throw new ArgumentException($"Relative path '{relativePath}' is not in the HttpScenarioExecutor allowlist.", nameof(relativePath));
+        }
+
+        Id = id;
+        Name = name;
+        ModuleId = moduleId;
+        _relativePath = relativePath;
+        _vulnerableDisplayCommand = vulnerableDisplayCommand;
+        _secureDisplayCommand = secureDisplayCommand;
+        _vulnerableRuleId = vulnerableRuleId;
+        _secureRuleId = secureRuleId;
+        _httpClientFactory = httpClientFactory;
+        _attachUntrustedAudienceJwt = attachUntrustedAudienceJwt;
+    }
+
+    public ScenarioCommand GetCommand(SecurityMode mode) =>
+        new(
+            DisplayCommand: mode == SecurityMode.Vulnerable ? _vulnerableDisplayCommand : _secureDisplayCommand,
+            ScenarioId: Id,
+            Mode: mode.ToString(),
+            ExecutorType: nameof(HttpScenarioExecutor),
+            IsEditable: false);
+
+    public async Task<ScenarioResult> ExecuteAsync(ScenarioContext context, CancellationToken cancellationToken)
+    {
+        var isVulnerable = context.Mode == SecurityMode.Vulnerable;
+        var clientName = isVulnerable ? VulnerableClientName : SecureClientName;
+        var client = _httpClientFactory.CreateClient(clientName);
+
+        ValidateAllowedTarget(client.BaseAddress);
+
+        var command = GetCommand(context.Mode);
+        var sw = Stopwatch.StartNew();
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, _relativePath);
+        request.Headers.Add("X-Correlation-ID", context.CorrelationId.ToString("D"));
+
+        if (_attachUntrustedAudienceJwt)
+        {
+            var token = SyntheticJwtProbeTokenBuilder.CreateUntrustedAudienceJwt();
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+
+        using var response = await client.SendAsync(request, cancellationToken);
+        var rawBody = await response.Content.ReadAsStringAsync(cancellationToken);
+        sw.Stop();
+
+        var statusCode = (int)response.StatusCode;
+        var elapsedMs = Math.Max(1L, sw.ElapsedMilliseconds);
+
+        var headerDict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var h in response.Headers)
+        {
+            headerDict[h.Key] = string.Join(", ", h.Value);
+        }
+        foreach (var h in response.Content.Headers)
+        {
+            headerDict[h.Key] = string.Join(", ", h.Value);
+        }
+
+        var sanitizedBody = SensitiveDataRedactor.Redact(rawBody);
+        var stdout = new StringBuilder();
+        stdout.AppendLine($"PS C:\\Vigilantes> {command.DisplayCommand}");
+        stdout.AppendLine($"Target: {(client.BaseAddress is not null ? new Uri(client.BaseAddress, _relativePath) : _relativePath)}");
+        stdout.AppendLine($"HTTP/1.1 {statusCode} {response.ReasonPhrase}");
+        foreach (var kvp in headerDict.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            stdout.AppendLine($"{kvp.Key}: {SensitiveDataRedactor.Redact(kvp.Value)}");
+        }
+        stdout.AppendLine();
+        stdout.AppendLine(sanitizedBody);
+
+        var stderr = statusCode >= 400
+            ? $"HTTP {statusCode} ({response.ReasonPhrase}) observado en contenedor '{clientName}'."
+            : string.Empty;
+
+        var terminalResult = new CommandExecutionResult(
+            Command: command.DisplayCommand,
+            ExitCode: statusCode is >= 200 and < 400 ? 0 : 1,
+            HttpStatus: statusCode,
+            StandardOutput: stdout.ToString().TrimEnd(),
+            StandardError: stderr,
+            DurationMs: elapsedMs,
+            CorrelationId: context.CorrelationId,
+            EvidenceType: nameof(EvidenceOriginType.Real));
+
+        var triggeredRuleId = DetermineTriggeredRule(isVulnerable, statusCode, sanitizedBody, headerDict);
+        var severity = !string.IsNullOrWhiteSpace(triggeredRuleId) && isVulnerable
+            ? SecuritySeverity.High
+            : (!string.IsNullOrWhiteSpace(triggeredRuleId) ? SecuritySeverity.Medium : SecuritySeverity.Info);
+
+        var observationJson = JsonSerializer.Serialize(new
+        {
+            executor = nameof(HttpScenarioExecutor),
+            origin = nameof(EvidenceOriginType.Real),
+            targetService = clientName,
+            path = _relativePath,
+            httpStatus = statusCode,
+            durationMs = elapsedMs,
+            headers = headerDict,
+            body = sanitizedBody,
+            triggeredRuleId,
+            correlationId = context.CorrelationId
+        });
+
+        var summary = BuildSummary(isVulnerable, statusCode, headerDict, sanitizedBody);
+
+        return new ScenarioResult(
+            ScenarioId: Id,
+            Mode: context.Mode,
+            Succeeded: true,
+            HttpStatusObserved: statusCode,
+            DurationMs: elapsedMs,
+            IsSimulated: false,
+            TriggeredRuleId: triggeredRuleId,
+            Severity: severity,
+            Summary: summary,
+            RawObservationJson: observationJson,
+            TerminalResult: terminalResult,
+            OriginType: EvidenceOriginType.Real);
+    }
+
+    public Task ResetAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public static void ValidateAllowedTarget(Uri? baseAddress)
+    {
+        if (baseAddress is null)
+        {
+            throw new InvalidOperationException("HttpScenarioExecutor requires a configured BaseAddress.");
+        }
+
+        if (!AllowedHosts.Contains(baseAddress.Host))
+        {
+            throw new InvalidOperationException(
+                $"Target host '{baseAddress.Host}' is forbidden. Only 'http://vulnerable-api:8080' and 'http://secure-api:8080' are permitted.");
+        }
+    }
+
+    private string? DetermineTriggeredRule(
+        bool isVulnerable,
+        int statusCode,
+        string sanitizedBody,
+        IReadOnlyDictionary<string, string> headers)
+    {
+        if (Id == "http-error-disclosure" &&
+            sanitizedBody.Contains("System.InvalidOperationException", StringComparison.OrdinalIgnoreCase))
+        {
+            return SecurityRuleIds.HttpErrorDetailsExposed;
+        }
+
+        if (Id == "http-security-headers" &&
+            (headers.ContainsKey("X-Powered-By") ||
+             (headers.TryGetValue("Server", out var srv) && srv.Contains("Kestrel", StringComparison.OrdinalIgnoreCase))))
+        {
+            return SecurityRuleIds.HttpServerHeadersExposed;
+        }
+
+        if (Id == "swagger-exposure" && statusCode == 200)
+        {
+            return SecurityRuleIds.SwaggerExposedInProduction;
+        }
+
+        if (Id == "jwt-validation")
+        {
+            return isVulnerable ? _vulnerableRuleId : _secureRuleId;
+        }
+
+        if (Id == "secrets-management" &&
+            sanitizedBody.Contains("appsettings.json", StringComparison.OrdinalIgnoreCase))
+        {
+            return SecurityRuleIds.SecretDetectedInConfiguration;
+        }
+
+        return isVulnerable ? _vulnerableRuleId : _secureRuleId;
+    }
+
+    private string BuildSummary(
+        bool isVulnerable,
+        int statusCode,
+        IReadOnlyDictionary<string, string> headers,
+        string sanitizedBody)
+    {
+        return (Id, isVulnerable) switch
+        {
+            ("http-error-disclosure", true) =>
+                $"Respuesta HTTP {statusCode} real desde Vulnerable.Api con stack trace expuesto y cabeceras Server/X-Powered-By.",
+            ("http-error-disclosure", false) =>
+                $"Respuesta HTTP {statusCode} real desde Secure.Api con RFC 9457 application/problem+json sanitizado y X-Content-Type-Options: nosniff.",
+            ("http-security-headers", true) =>
+                $"Respuesta HTTP {statusCode} real desde Vulnerable.Api exponiendo Server ({headers.GetValueOrDefault("Server", "Kestrel")}) y X-Powered-By.",
+            ("http-security-headers", false) =>
+                $"Respuesta HTTP {statusCode} real desde Secure.Api con X-Content-Type-Options: nosniff y X-Frame-Options: DENY.",
+            ("swagger-exposure", true) =>
+                $"GET /swagger/index.html devolvió HTTP {statusCode} OK en Vulnerable.Api bajo perfil Production.",
+            ("swagger-exposure", false) =>
+                $"GET /swagger/index.html devolvió HTTP {statusCode} Not Found en Secure.Api bajo perfil Production.",
+            ("jwt-validation", true) =>
+                $"GET /demo/protected con JWT de audiencia no confiable devolvió HTTP {statusCode} (aceptado por ValidateAudience=false).",
+            ("jwt-validation", false) =>
+                $"GET /demo/protected con JWT de audiencia no confiable devolvió HTTP {statusCode} Unauthorized (InvalidAudience).",
+            ("secrets-management", true) =>
+                $"GET /demo/secret-status en Vulnerable.Api confirmó lectura insegura desde appsettings.json (secreto redactado).",
+            ("secrets-management", false) =>
+                $"GET /demo/secret-status en Secure.Api confirmó provisión desde /run/secrets/stripe_key vía ISecretProvider.",
+            _ => $"HTTP {statusCode} recibido desde {(isVulnerable ? "Vulnerable.Api" : "Secure.Api")} ({sanitizedBody.Length} bytes)."
+        };
+    }
+}

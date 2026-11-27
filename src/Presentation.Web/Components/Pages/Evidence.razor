@@ -11,7 +11,15 @@
             <h1 class="soc-module-title">Artefactos de Evidencia Sanitizada (Modo Offline Capable)</h1>
         </div>
     </div>
+    <section class="soc-card">
+        <h2 class="soc-card-title">1. Qué convierte un resultado en evidencia</h2>
+        <p class="soc-theory-text">@State.GetModule("MOD-13").TheorySummary</p>
+    </section>
+    <PresentationGuide Module="@State.GetModule("MOD-13")" />
+    <section class="soc-card">
+        <h2 class="soc-card-title">2. Artefactos disponibles</h2>
     <EvidenceViewer />
+    </section>
 </div>
 
 @code {

@@ -11,69 +11,110 @@
                 {
                     <SecurityBadge Code="@Module.AssociatedRuleId" Label="REGLA DETERMINISTA" Variant="warning" />
                 }
+                <SecurityBadge Code="EXECUTOR" Label="@Module.ExecutorType" Variant="info" />
             </div>
             <h1 class="soc-module-title">@Module.Title</h1>
         </div>
 
-        <div class="soc-runner-actions">
-            <button type="button"
-                    class="soc-btn soc-btn-vuln"
-                    disabled="@(State.IsAuditDegraded || _isExecuting)"
-                    @onclick="ExecuteVulnerableAsync">
-                ▶ Ejecutar Vulnerable
-            </button>
-            <button type="button"
-                    class="soc-btn soc-btn-sec"
-                    disabled="@(State.IsAuditDegraded || _isExecuting)"
-                    @onclick="ExecuteSecureAsync">
-                ✓ Ejecutar Seguro
-            </button>
-            <button type="button"
-                    class="soc-btn soc-btn-neutral"
-                    disabled="@(State.IsAuditDegraded || _isExecuting)"
-                    @onclick="ExecuteBothAndCompareAsync">
-                ⇄ Comparar Antes / Después
-            </button>
-        </div>
+        @if (!string.IsNullOrWhiteSpace(Module.ScenarioId))
+        {
+            <div class="soc-runner-actions">
+                <button type="button"
+                        class="soc-btn soc-btn-vuln"
+                        disabled="@(State.IsAuditDegraded || _isVulnRunning || _isSecRunning)"
+                        @onclick="ExecuteVulnerableAsync">
+                    ▶ Ejecutar vulnerable
+                </button>
+                <button type="button"
+                        class="soc-btn soc-btn-sec"
+                        disabled="@(State.IsAuditDegraded || _isVulnRunning || _isSecRunning)"
+                        @onclick="ExecuteSecureAsync">
+                    ✓ Ejecutar seguro
+                </button>
+                <button type="button"
+                        class="soc-btn soc-btn-neutral"
+                        disabled="@(State.IsAuditDegraded || _isVulnRunning || _isSecRunning)"
+                        @onclick="ExecuteBothAsync">
+                    ⇄ Ejecutar ambos
+                </button>
+                <button type="button"
+                        class="soc-btn soc-btn-neutral"
+                        disabled="@(_isVulnRunning || _isSecRunning)"
+                        @onclick="ClearOutputs">
+                    🧹 Limpiar salida
+                </button>
+            </div>
+        }
     </div>
 
-    @if (!string.IsNullOrWhiteSpace(_statusBanner))
-    {
-        <div class="soc-alert-banner @(_isLastRunVulnerable ? "soc-banner-critical" : "soc-banner-secure")">
-            <strong>@_statusBanner</strong>
-        </div>
-    }
-
-    @if (!string.IsNullOrWhiteSpace(_errorMessage))
-    {
-        <div class="soc-alert-banner soc-banner-critical">
-            <strong>Operación Bloqueada (Fail-Closed):</strong> @_errorMessage
-        </div>
-    }
-
-    <!-- Paso 1: Teoría y Patrón Narrativo -->
+    <!-- 1. Qué configuración está mal / Qué técnica permite / Comando de prueba -->
     <section class="soc-card">
-        <h2 class="soc-card-title">1. Fundamento Teórico y Superficie de Ataque</h2>
-        <p class="soc-theory-text">@Module.TheorySummary</p>
+        <div class="soc-case-grid">
+            <div class="soc-case-item">
+                <strong>1. Qué configuración está mal</strong>
+                <p>@Module.TheorySummary</p>
+            </div>
+            <div class="soc-case-item">
+                <strong>2. Qué técnica o exposición permite</strong>
+                <p>@(string.IsNullOrWhiteSpace(Module.AllowedTechniqueSummary) ? Module.ExpectedVulnerableOutcome : Module.AllowedTechniqueSummary)</p>
+            </div>
+            <div class="soc-case-item">
+                <strong>3. Comando de prueba (Cerrado por IDemoScenario)</strong>
+                <p>La interfaz muestra la sintaxis equivalente de PowerShell, pero envía únicamente <code>ScenarioId="@(Module.ScenarioId ?? "N/A")"</code> y <code>Mode</code> al <code>ScenarioOrchestrator</code> (sin permitir edición ni ejecución arbitraria).</p>
+            </div>
+        </div>
+        <div class="soc-comparison-grid">
+            <CodeViewer Title="Configuración Vulnerable (Demo Plane)" Code="@Module.VulnerableConfigurationSnippet" Mode="vulnerable" />
+            <CodeViewer Title="Configuración Segura (Mitigación)" Code="@Module.SecureConfigurationSnippet" Mode="secure" />
+        </div>
     </section>
 
-    <!-- Paso 2 y 3: Comparación Antes / Después y Ejecución -->
-    <section class="soc-card">
-        <h2 class="soc-card-title">2. Demostración Comparativa (Vulnerable vs. Seguro) y Evidencia Técnica</h2>
-        <ComparisonPanel Module="@Module"
-                         VulnerableExecution="@_vulnerableRun"
-                         SecureExecution="@_secureRun" />
-    </section>
+    <!-- 2. [Terminal vulnerable] [Terminal segura] -->
+    @if (!string.IsNullOrWhiteSpace(Module.ScenarioId))
+    {
+        <section class="soc-card">
+            <h2 class="soc-card-title">Terminales de Verificación en Vivo (Control Plane → Contenedores Internos)</h2>
+            <div class="soc-comparison-grid">
+                <ScenarioTerminal Mode="Vulnerable"
+                                  Command="@GetCommandForMode("Vulnerable")"
+                                  Execution="@_vulnerableRun"
+                                  IsRunning="@_isVulnRunning"
+                                  IsDisabled="@State.IsAuditDegraded"
+                                  ErrorMessage="@_vulnError"
+                                  OnExecuteClicked="ExecuteVulnerableAsync" />
 
-    <!-- Paso 4: Caso Real Documentado (2025-2026) -->
+                <ScenarioTerminal Mode="Secure"
+                                  Command="@GetCommandForMode("Secure")"
+                                  Execution="@_secureRun"
+                                  IsRunning="@_isSecRunning"
+                                  IsDisabled="@State.IsAuditDegraded"
+                                  ErrorMessage="@_secError"
+                                  OnExecuteClicked="ExecuteSecureAsync" />
+            </div>
+        </section>
+    }
+
+    <!-- 3. Diferencia observada / Mitigación aplicada / Caso documentado -->
     <section class="soc-card soc-case-card">
+        <div class="soc-case-grid">
+            <div class="soc-case-item">
+                <strong>Diferencia observada (Vulnerable vs. Seguro)</strong>
+                <p><strong>Vulnerable:</strong> @(_vulnerableRun?.ObservationSummary ?? Module.ExpectedVulnerableOutcome)</p>
+                <p><strong>Seguro:</strong> @(_secureRun?.ObservationSummary ?? Module.ExpectedSecureOutcome)</p>
+            </div>
+            <div class="soc-case-item">
+                <strong>Mitigación aplicada</strong>
+                <p>@Module.KeyTakeaway</p>
+            </div>
+        </div>
+
         <div class="soc-case-header">
-            <h2 class="soc-card-title">3. Caso Real Documentado: @Module.CaseStudy.IncidentTitle (@Module.CaseStudy.Year)</h2>
-            <SecurityBadge Code="INCIDENTE REAL" Label="EVIDENCIA HISTÓRICA" Variant="warning" />
+            <h2 class="soc-card-title">Caso Real Documentado: @Module.CaseStudy.IncidentTitle (@Module.CaseStudy.Year)</h2>
+            <SecurityBadge Code="INCIDENTE DOCUMENTADO" Label="CASO HISTÓRICO" Variant="warning" />
         </div>
         <div class="soc-case-grid">
             <div class="soc-case-item">
-                <strong>Fallo Técnico / Configuración</strong>
+                <strong>Fallo Técnico</strong>
                 <p>@Module.CaseStudy.TechnicalFailure</p>
             </div>
             <div class="soc-case-item">
@@ -90,8 +131,7 @@
             </div>
         </div>
         <div class="soc-takeaway-box">
-            <strong>Lección Arquitectónica y Control de Producción:</strong> @Module.KeyTakeaway
-            <div class="soc-case-lesson">@Module.CaseStudy.ArchitecturalLesson</div>
+            <strong>Lección Arquitectónica:</strong> @Module.CaseStudy.ArchitecturalLesson
         </div>
     </section>
 </div>
@@ -101,74 +141,109 @@
 
     private ScenarioExecutionResponseDto? _vulnerableRun;
     private ScenarioExecutionResponseDto? _secureRun;
-    private string? _errorMessage;
-    private string? _statusBanner;
-    private bool _isLastRunVulnerable;
-    private bool _isExecuting;
-
-    private string EffectiveScenarioKey =>
-        string.IsNullOrWhiteSpace(Module.ScenarioId) ? Module.Code.ToLowerInvariant() : Module.ScenarioId;
+    private string? _vulnError;
+    private string? _secError;
+    private bool _isVulnRunning;
+    private bool _isSecRunning;
 
     protected override void OnParametersSet()
     {
-        _errorMessage = null;
-        _statusBanner = null;
+        _vulnError = null;
+        _secError = null;
         State.SetActiveModule(Module.Code);
-        var (vuln, sec) = State.GetComparison(EffectiveScenarioKey);
-        _vulnerableRun = vuln;
-        _secureRun = sec;
+        if (!string.IsNullOrWhiteSpace(Module.ScenarioId))
+        {
+            var (vuln, sec) = State.GetComparison(Module.ScenarioId);
+            _vulnerableRun = vuln;
+            _secureRun = sec;
+        }
+        else
+        {
+            _vulnerableRun = null;
+            _secureRun = null;
+        }
+    }
+
+    private ScenarioCommand GetCommandForMode(string mode)
+    {
+        var isVuln = string.Equals(mode, "Vulnerable", StringComparison.OrdinalIgnoreCase);
+        var display = isVuln
+            ? (!string.IsNullOrWhiteSpace(Module.VulnerableDisplayCommand)
+                ? Module.VulnerableDisplayCommand
+                : $"Invoke-DemoScenario -ScenarioId \"{Module.ScenarioId}\" -Mode Vulnerable")
+            : (!string.IsNullOrWhiteSpace(Module.SecureDisplayCommand)
+                ? Module.SecureDisplayCommand
+                : $"Invoke-DemoScenario -ScenarioId \"{Module.ScenarioId}\" -Mode Secure");
+
+        return new ScenarioCommand(
+            DisplayCommand: display,
+            ScenarioId: Module.ScenarioId ?? Module.Code,
+            Mode: mode,
+            ExecutorType: Module.ExecutorType,
+            IsEditable: false);
     }
 
     private async Task ExecuteVulnerableAsync()
     {
+        if (string.IsNullOrWhiteSpace(Module.ScenarioId))
+        {
+            return;
+        }
+
         try
         {
-            _isExecuting = true;
-            _errorMessage = null;
+            _isVulnRunning = true;
+            _vulnError = null;
             _vulnerableRun = await State.ExecuteModuleScenarioAsync(Module, "Vulnerable");
-            _isLastRunVulnerable = true;
-            _statusBanner = $"[EJECUCIÓN VULNERABLE COMPLETADA · {DateTimeOffset.UtcNow:HH:mm:ss} UTC] CorrelationId: {_vulnerableRun.CorrelationId.ToString("D")[..8]}... · HTTP {_vulnerableRun.HttpStatusObserved} · Regla: {_vulnerableRun.TriggeredRuleId ?? "OBS"}";
         }
         catch (Exception ex)
         {
-            _errorMessage = ex.Message;
+            _vulnError = ex.Message;
         }
         finally
         {
-            _isExecuting = false;
+            _isVulnRunning = false;
         }
     }
 
     private async Task ExecuteSecureAsync()
     {
+        if (string.IsNullOrWhiteSpace(Module.ScenarioId))
+        {
+            return;
+        }
+
         try
         {
-            _isExecuting = true;
-            _errorMessage = null;
+            _isSecRunning = true;
+            _secError = null;
             _secureRun = await State.ExecuteModuleScenarioAsync(Module, "Secure");
-            _isLastRunVulnerable = false;
-            _statusBanner = $"[EJECUCIÓN SEGURA COMPLETADA · {DateTimeOffset.UtcNow:HH:mm:ss} UTC] CorrelationId: {_secureRun.CorrelationId.ToString("D")[..8]}... · HTTP {_secureRun.HttpStatusObserved} · Control verificado satisfactoriamente";
         }
         catch (Exception ex)
         {
-            _errorMessage = ex.Message;
+            _secError = ex.Message;
         }
         finally
         {
-            _isExecuting = false;
+            _isSecRunning = false;
         }
     }
 
-    private async Task ExecuteBothAndCompareAsync()
+    private async Task ExecuteBothAsync()
     {
         await ExecuteVulnerableAsync();
-        if (string.IsNullOrWhiteSpace(_errorMessage))
+        await ExecuteSecureAsync();
+    }
+
+    private void ClearOutputs()
+    {
+        _vulnerableRun = null;
+        _secureRun = null;
+        _vulnError = null;
+        _secError = null;
+        if (!string.IsNullOrWhiteSpace(Module.ScenarioId))
         {
-            await ExecuteSecureAsync();
-            if (_vulnerableRun is not null && _secureRun is not null)
-            {
-                _statusBanner = $"[COMPARACIÓN ANTES/DESPUÉS COMPLETADA · {DateTimeOffset.UtcNow:HH:mm:ss} UTC] Vulnerable (HTTP {_vulnerableRun.HttpStatusObserved}) vs. Seguro (HTTP {_secureRun.HttpStatusObserved}) registrados en la cadena SHA-256.";
-            }
+            State.ClearComparison(Module.ScenarioId);
         }
     }
 }

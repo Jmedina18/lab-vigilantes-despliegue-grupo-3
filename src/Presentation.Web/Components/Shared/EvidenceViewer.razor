@@ -2,6 +2,7 @@
 @using Presentation.Web.Services
 @implements IDisposable
 @inject PresentationStateService State
+@inject IConfiguration Configuration
 
 <div class="soc-evidence-viewer">
     @if (Evidences.Count == 0)
@@ -19,7 +20,7 @@
                     <div class="soc-case-header">
                         <strong>@ev.Id</strong>
                         <SecurityBadge Code="@ev.Mode.ToUpperInvariant()"
-                                       Label="@(ev.IsSimulated ? "SIMULADO (HISTÓRICO)" : "REAL (EJECUCIÓN LOCAL)")"
+                                       Label="@(ev.IsSimulated ? "FIXTURE REPRODUCIBLE" : "ESCENARIO REGISTRADO")"
                                        Variant="@(ev.Mode == "Secure" ? "secure" : "warning")" />
                     </div>
                     <div class="soc-http-meta">
@@ -28,6 +29,14 @@
                         <span><strong>CorrelationId:</strong> @ev.CorrelationId.ToString("D")[..8]...</span>
                     </div>
                     <pre class="soc-http-body"><code>@ev.SanitizedPayloadJson</code></pre>
+                    <div class="soc-evidence-actions">
+                        <a class="soc-btn soc-btn-neutral"
+                           href="@EvidenceDownloadUrl(ev.Id)"
+                           download>
+                            Descargar JSON sanitizado
+                        </a>
+                        <span>Verifique el archivo con <code>Get-FileHash -Algorithm SHA256</code>.</span>
+                    </div>
                 </div>
             }
         </div>
@@ -36,6 +45,9 @@
 
 @code {
     private IReadOnlyList<EvidenceDto> Evidences => State.GetEvidences();
+    private string ApiBaseUrl => (Configuration["ControlPlaneApi:BaseUrl"] ?? "http://127.0.0.1:5100").TrimEnd('/');
+
+    private string EvidenceDownloadUrl(string id) => $"{ApiBaseUrl}/api/v1/evidence/{Uri.EscapeDataString(id)}/download";
 
     protected override void OnInitialized()
     {

@@ -160,3 +160,22 @@ Al abrir la interfaz web (`http://127.0.0.1:5080`), recorre los módulos en el s
 - [x] **F07** — DevSecOps y CI/CD
 - [x] **F08** — Pruebas integrales
 - [x] **F09** — Preparación de exposición
+
+
+---
+
+## 8. Ejecución Real por Módulo y Terminal Visual (`ScenarioTerminal.razor`)
+
+La plataforma incluye una **terminal visual interactiva de sólo lectura (`IsEditable = false`)** por cada entorno (**Vulnerable** y **Seguro**). El navegador muestra el comando PowerShell equivalente (`ScenarioCommand`), pero envía únicamente `ScenarioId + Mode` a `POST /api/v1/executions`, donde `Presentation.Api` invoca los contenedores reales a través de las redes internas de Docker (`http://vulnerable-api:8080` y `http://secure-api:8080`) sin fallback silencioso:
+
+| Módulo | Ejecutor Controlado | Qué Ejecuta Realmente | Origen Etiquetado |
+| --- | --- | --- | --- |
+| **MOD-02** | `HttpScenarioExecutor` | `GET /demo/error` contra `vulnerable-api:8080` y `secure-api:8080` (cuerpo y cabeceras HTTP reales: Stack Trace vs. RFC 9457 `ProblemDetails`) | `REAL (CONTENEDOR INTERNO)` |
+| **MOD-03** | `ConfigurationAnalysisExecutor` | Análisis seguro de la topología declarada en `compose.yaml` (`127.0.0.1`, `internal: true`, PostgreSQL sin puerto host) | `ARTEFACTO LOCAL (CONFIG ANALYSIS)` |
+| **MOD-04** | `HttpScenarioExecutor` | `GET /swagger/index.html` (`200 OK` en `vulnerable-api` vs. `404 Not Found` en `secure-api`) | `REAL (CONTENEDOR INTERNO)` |
+| **MOD-05** | `BurstHttpScenarioExecutor` | 6 solicitudes HTTP reales a `/demo/rate-limit` (`200×6` en `vulnerable-api` vs. `200×5 + 429 Too Many Requests` en `secure-api`) | `REAL (CONTENEDOR INTERNO)` |
+| **MOD-06** | `HttpScenarioExecutor` | Mismo JWT sintético (`aud=untrusted-external-client`) contra `GET /demo/protected` (`200 OK` en `vulnerable-api` vs. `401 Unauthorized` en `secure-api`) | `REAL (CONTENEDOR INTERNO)` |
+| **MOD-07** | `ArtifactInspectionExecutor` | Inspección de reportes locales en `evidence/samples/` (`nuget-audit.json`, `dependency-check.json`, `sbom.spdx.json`, `trivy-image.json`) | `ARTEFACTO LOCAL (FIXTURE)` |
+| **MOD-08** | `HttpScenarioExecutor` | `GET /demo/secret-status` (`appsettings.json` redactado vs. `/run/secrets/stripe_key` vía `ISecretProvider`) | `REAL (CONTENEDOR INTERNO)` |
+| **MOD-09** | `ConfigurationAnalysisExecutor` | Análisis local de `.github/workflows/ci.yml` y `security.yml` (`permissions: contents: read` y SHA pinning de 40 caracteres) | `ARTEFACTO LOCAL (CONFIG ANALYSIS)` |
+| **MOD-11** | `AuditIntegrityExecutor` | Verificación matemática en vivo de PostgreSQL y cadena de hashes SHA-256 desde `GENESIS` | `REAL (CONTENEDOR INTERNO)` |

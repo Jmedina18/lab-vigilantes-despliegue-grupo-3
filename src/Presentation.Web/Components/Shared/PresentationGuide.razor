@@ -1,0 +1,174 @@
+@using Demo.Contracts
+
+<section class="soc-card soc-guide-card">
+    <div class="soc-guide-heading">
+        <div>
+            <span class="soc-eyebrow">DEMOSTRACIÓN DEL LABORATORIO</span>
+            <h2 class="soc-card-title">Qué se probará y qué resultado esperamos</h2>
+        </div>
+        <SecurityBadge Code="@(_guide.IsExecutable ? "EJECUTABLE" : "CONCEPTUAL")"
+                       Label="@(_guide.IsExecutable ? "ESCENARIO REGISTRADO" : "EXPLICACIÓN GUIADA")"
+                       Variant="@(_guide.IsExecutable ? "secure" : "info")" />
+    </div>
+
+    <div class="soc-guide-question">
+        <strong>Pregunta que responde esta pantalla</strong>
+        <p>@_guide.Question</p>
+    </div>
+
+    <div class="soc-guide-grid">
+        <div class="soc-guide-block">
+            <span class="soc-step-label">1 · CONTEXTO</span>
+            <h3>Qué está mal y por qué importa</h3>
+            <p>@_guide.Context</p>
+        </div>
+        <div class="soc-guide-block">
+            <span class="soc-step-label">2 · ACCIÓN</span>
+            <h3>Comando o llamada que se mostrará</h3>
+            <pre class="soc-command"><code>@_guide.Command</code></pre>
+        </div>
+        <div class="soc-guide-block">
+            <span class="soc-step-label">3 · RESULTADO</span>
+            <h3>Qué debe observar la audiencia</h3>
+            <pre class="soc-command soc-command-result"><code>@_guide.ExpectedResult</code></pre>
+        </div>
+    </div>
+
+    <div class="soc-evidence-origin">
+        <strong>Origen de la evidencia:</strong> @_guide.EvidenceOrigin
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public PresentationModuleDto Module { get; set; } = default!;
+
+    private GuideContent _guide = default!;
+
+    protected override void OnParametersSet() => _guide = GetGuide(Module);
+
+    private static GuideContent GetGuide(PresentationModuleDto module) => module.Code switch
+    {
+        "MOD-00" => new(false,
+            "¿Cómo puede una aplicación funcional volverse insegura por la forma en que se despliega?",
+            "La superficie de ataque es el conjunto de entradas, servicios, datos y credenciales que quedan accesibles. Publicar una base de datos, dejar una cuenta de prueba o devolver un stack trace crea nuevas oportunidades de abuso aunque el código de negocio funcione.",
+            "dotnet --info\ndocker --version\ndocker compose version",
+            "SDK y runtime identificados\nDocker disponible\nLaboratorio preparado sin depender de Internet",
+            "La exposición no parte de un ataque: parte de una decisión de arquitectura. Durante la defensa seguiremos siempre la cadena decisión, evidencia, impacto y control.",
+            "Comprobación local del entorno. Esta pantalla no ejecuta un escenario vulnerable."),
+
+        "MOD-01" => new(false,
+            "¿Cómo demostramos vulnerabilidades sin convertir la presentación en una consola de ataque?",
+            "El Control Plane acepta identificadores de escenarios registrados; nunca comandos o destinos arbitrarios. El Demo Plane permanece aislado y la auditoría puede bloquear toda operación mutable si falla.",
+            "curl.exe -s http://127.0.0.1:5100/health/ready\ncurl.exe -s http://127.0.0.1:5100/api/v1/scenarios",
+            "{ \"status\": \"LAB READY\", \"auditStore\": \"Healthy\" }\nLista cerrada de escenarios IDemoScenario",
+            "La frontera de confianza se prueba mostrando qué operaciones están permitidas. Un identificador desconocido devuelve 404 y no existe un endpoint que acepte command o target libres.",
+            "Lectura real de salud y catálogo de la Control API; no se ejecutan comandos arbitrarios."),
+
+        "MOD-02" => new(true,
+            "¿Qué aprende un atacante cuando producción devuelve errores de desarrollo?",
+            "Un stack trace revela clases, componentes, rutas y tecnologías. Las cabeceras Server y X-Powered-By agregan reconocimiento innecesario. El cliente necesita un identificador de correlación, no detalles internos.",
+            "curl.exe -i http://127.0.0.1:5101/demo/error",
+            "Vulnerable: HTTP 500 + System.InvalidOperationException + Server: Kestrel\nSeguro: HTTP 500 application/problem+json + instance/correlationId",
+            "El código 500 no es el problema: el problema es responder con información que solo debería existir en registros internos. RFC 9457 conserva contexto útil sin regalar detalles de depuración.",
+            "POST /api/v1/executions contra el escenario registrado. Si la API no responde, se identifica como fixture offline."),
+
+        "MOD-03" => new(true,
+            "¿Qué servicios pueden alcanzar realmente el host y cuáles deben permanecer internos?",
+            "El puerto interno permite comunicación entre contenedores. Publicarlo al host es una decisión adicional que amplía la superficie de ataque, especialmente para PostgreSQL, Redis y APIs internas.",
+            "docker compose config\ndocker compose ps",
+            "Vulnerable: 0.0.0.0:5432 y 0.0.0.0:5101 publicados\nSeguro: solo 127.0.0.1:8080; redes internal: true",
+            "No hace falta escanear redes ajenas. Inspeccionamos nuestra propia configuración y comprobamos la diferencia entre puerto del servicio y puerto publicado al host.",
+            "Inspección controlada del Compose local y evidencia sanitizada del escenario."),
+
+        "MOD-04" => new(true,
+            "¿Por qué ocultar Swagger UI en producción sin dejar de documentar la API?",
+            "Swagger no rompe por sí solo la autenticación, pero una UI interactiva pública facilita enumerar rutas y modelos. La documentación formal debe permanecer versionada aunque la UI no se publique.",
+            "curl.exe -I http://127.0.0.1:5101/swagger/index.html\ncurl.exe -I http://127.0.0.1:5102/swagger/index.html",
+            "Perfil vulnerable: HTTP 200\nPerfil seguro: HTTP 404\nContrato conservado: docs/openapi.yaml",
+            "La mitigación reduce metadatos expuestos; no sustituye autenticación ni autorización. Cada endpoint sigue teniendo que protegerse por sí mismo.",
+            "Comparación HTTP del escenario registrado y contrato OpenAPI local versionado."),
+
+        "MOD-05" => new(true,
+            "¿Qué cambia exactamente cuando una API limita cinco solicitudes cada diez segundos?",
+            "Sin cuota, una ráfaga pequeña ya demuestra que el endpoint no contiene abuso. Con FixedWindowLimiter, las primeras cinco solicitudes pasan y la sexta se rechaza sin encolarse.",
+            "1..6 | ForEach-Object { curl.exe -s -o NUL -w \"%{http_code}`n\" http://127.0.0.1:5102/api/demo/checkout }",
+            "200\n200\n200\n200\n200\n429  <- límite superado",
+            "El 429 es una decisión de contención, no un error accidental. La alerta se deduplica para que una ráfaga no produzca otra forma de saturación en el SOC.",
+            "Ráfaga local de seis observaciones; nunca es una prueba de carga contra terceros."),
+
+        "MOD-06" => new(true,
+            "¿Por qué un JWT firmado todavía puede ser inválido para esta API?",
+            "JWT describe el formato del token; OAuth 2.0 y OIDC describen cómo se obtiene. La API receptora debe comprobar firma, issuer, audience y expiración antes de confiar en sus claims.",
+            "curl.exe -i -H \"Authorization: Bearer <TOKEN_SINTETICO>\" http://127.0.0.1:5102/api/demo/protected",
+            "Token con audience=untrusted-client\nHTTP 401 Unauthorized\nreason=InvalidAudience\nlog=[REDACTED_BEARER_TOKEN]",
+            "Una firma válida solo confirma quién emitió el token. La audiencia confirma que fue emitido para esta API; por eso desactivar ValidateAudience rompe la frontera de confianza.",
+            "Token sintético del laboratorio. Nunca se muestra ni persiste un token real."),
+
+        "MOD-07" => new(true,
+            "¿Cómo decide el pipeline si una dependencia puede llegar a producción?",
+            "NuGet Audit y Dependency-Check buscan vulnerabilidades conocidas; SBOM conserva el inventario y Trivy analiza la imagen final. Ningún escáner aislado detecta todos los compromisos nuevos de supply chain.",
+            "dotnet package list --vulnerable --include-transitive\ndependency-check --scan . --failOnCVSS 7",
+            "Paquete demo: Example.Package 1.2.3\nSeveridad: HIGH / CVSS 8.2\nSecurity Gate: DEPLOYMENT_BLOCKED",
+            "El dato importante no es solo el CVE: es la decisión reproducible del gate y la evidencia que explica qué componente, versión y umbral causaron el bloqueo.",
+            "Reporte congelado y sanitizado para operación offline; se etiqueta IsSimulated=true."),
+
+        "MOD-08" => new(true,
+            "¿Cómo demostramos gestión de secretos sin revelar un secreto real?",
+            "El valor usado es inequívocamente ficticio. La prueba insegura detecta el patrón en configuración; la segura verifica el montaje y el proveedor sin imprimir el contenido del archivo.",
+            "docker compose exec secure-api test -f /run/secrets/stripe_key\n# La aplicación consulta ISecretProvider; no ejecuta cat",
+            "Secret mount: PRESENT\nProvider: ISecretProvider\nHardcoded secrets: 0\nLogs: sk_test_[REDACTED_SECRET]",
+            "Mover una clave fuera del repositorio reduce exposición, pero también hay que limitar su alcance, rotarla y evitar que reaparezca en logs, tickets o artefactos.",
+            "Clave ficticia de aula; solo se persiste el hash del artefacto y una observación redactada."),
+
+        "MOD-09" => new(true,
+            "¿Cómo puede un pipeline confiable ejecutar código distinto sin cambiar su archivo YAML?",
+            "Una tag como @v1 puede moverse. Un SHA completo fija exactamente el código ejecutado; permissions limita el daño si una acción de tercero resulta comprometida.",
+            "dotnet test --no-restore\ndotnet package list --vulnerable --include-transitive\n# Verificar uses: owner/action@<SHA de 40 caracteres>",
+            "permissions: contents: read\nActions pinned: PASS\nNuGet Audit: PASS\nSecurity Gate: APPROVED",
+            "El control preventivo es el pinning y el mínimo privilegio; el detectivo es observar comportamiento anómalo y bloquear el gate antes de publicar un artefacto.",
+            "Evaluación del workflow local y resultado del escenario CI/CD registrado."),
+
+        "MOD-10" => new(false,
+            "¿Qué evidencia debe existir antes de declarar que una liberación está lista?",
+            "Una casilla no demuestra cumplimiento. Cada control debe asociar una verificación, un criterio PASS, una evidencia y una persona responsable.",
+            "dotnet test\ndocker compose config\ndotnet package list --vulnerable --include-transitive",
+            "10 controles con evidencia vinculada\n0 bloqueos pendientes\nEstado final: PRODUCTION READY",
+            "La checklist resume lo demostrado en las pantallas anteriores. Si un control no puede probarse, permanece pendiente aunque alguien intente marcarlo.",
+            "Estado de liberación y AuditEvent por cada cambio; no es un escenario ofensivo."),
+
+        "MOD-11" => new(true,
+            "¿Cómo detectamos que alguien modificó un evento de auditoría después de registrarlo?",
+            "Cada fila incorpora el hash de la anterior. Cambiar action, mode o payload altera RecordHash y rompe toda la continuidad posterior. Si el writer falla, las operaciones mutables deben cerrarse con 503.",
+            "curl.exe -s http://127.0.0.1:5100/api/v1/audit/integrity\ncurl.exe -s http://127.0.0.1:5100/health/ready",
+            "{ \"isValid\": true, \"totalEventsVerified\": N }\nFallo del writer: 503 AUDIT DEGRADED + SEC-LOG-001",
+            "SHA-256 no vuelve inmutable la base, pero sí hace detectable una alteración. El valor operativo está en impedir acciones nuevas cuando ya no podemos producir evidencia confiable.",
+            "La API verifica PostgreSQL. La tabla de sesión local se identifica como espejo de presentación."),
+
+        "MOD-12" => new(false,
+            "¿Cómo evitamos que veinte eventos iguales oculten una alerta realmente importante?",
+            "El motor agrupa por RuleId, ScenarioId, SessionId y una ventana de 30 segundos. La alerta mantiene primera y última observación, contador y reconocimiento auditable.",
+            "Ejecutar tres veces el mismo escenario vulnerable dentro de 30 segundos",
+            "SEC-RATE-001\nOccurrenceCount: 1 -> 2 -> 3\nStatus: Active -> Acknowledged",
+            "Deduplicar no elimina evidencia: concentra ocurrencias relacionadas y evita fatiga. Reconocer la alerta tampoco la borra; registra quién la revisó y cuándo.",
+            "Alertas de la sesión. La UI no debe afirmar transporte SignalR hasta confirmar la conexión activa."),
+
+        "MOD-13" => new(false,
+            "¿Cómo comprobamos que una evidencia es auténtica, reproducible y segura para compartir?",
+            "Cada artefacto declara origen, modo, CorrelationId, clasificación y hash. La redacción ocurre antes de persistir o exportar para evitar tokens, secretos y PII.",
+            "curl.exe -O http://127.0.0.1:5100/api/v1/evidence/<ID>/download\nGet-FileHash .\\evidence.json -Algorithm SHA256",
+            "Hash calculado = ArtifactHashSha256\nSensitive fields: [REDACTED]\nClasificación: escenario registrado o fixture reproducible",
+            "Una captura bonita no basta como evidencia. El archivo debe poder verificarse offline y explicar honestamente si proviene de una ejecución, una inspección local o una recreación histórica.",
+            "Artefactos sanitizados de la sesión y descargas servidas por la Control API."),
+
+        _ => new(false, module.Title, module.TheorySummary, "Sin comando definido", "Sin resultado definido", module.KeyTakeaway, "Contenido documental del módulo.")
+    };
+
+    private sealed record GuideContent(
+        bool IsExecutable,
+        string Question,
+        string Context,
+        string Command,
+        string ExpectedResult,
+        string Interpretation,
+        string EvidenceOrigin);
+}

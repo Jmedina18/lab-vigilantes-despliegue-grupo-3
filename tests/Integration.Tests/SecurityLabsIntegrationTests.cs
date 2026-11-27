@@ -5,6 +5,7 @@ using Application.Contracts;
 using Application.Services;
 using Demo.Contracts;
 using Domain.Enums;
+using Infrastructure.Scenarios.Executors;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Presentation.Api;
@@ -15,35 +16,58 @@ using Vulnerable.Api;
 namespace Integration.Tests;
 
 [Collection("ControlPlaneApiIntegration")]
-public sealed class SecurityLabsIntegrationTests : IClassFixture<WebApplicationFactory<ControlPlaneApiMarker>>
+public sealed class SecurityLabsIntegrationTests : IAsyncLifetime
 {
-    private readonly WebApplicationFactory<ControlPlaneApiMarker> _factory;
+    private WebApplicationFactory<VulnerableApiMarker> _vulnFactory = default!;
+    private WebApplicationFactory<SecureApiMarker> _secFactory = default!;
+    private WebApplicationFactory<ControlPlaneApiMarker> _controlFactory = default!;
 
-    public SecurityLabsIntegrationTests(WebApplicationFactory<ControlPlaneApiMarker> factory)
+    public Task InitializeAsync()
     {
-        _factory = factory;
+        _vulnFactory = new WebApplicationFactory<VulnerableApiMarker>();
+        _secFactory = new WebApplicationFactory<SecureApiMarker>();
+
+        _controlFactory = new WebApplicationFactory<ControlPlaneApiMarker>()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureServices(services =>
+                {
+                    services.AddSingleton<IHttpClientFactory>(
+                        new InMemoryDemoPlaneHttpClientFactory(_vulnFactory, _secFactory));
+                });
+            });
+
+        return Task.CompletedTask;
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _controlFactory.DisposeAsync();
+        await _secFactory.DisposeAsync();
+        await _vulnFactory.DisposeAsync();
     }
 
     [Theory]
-    [InlineData("http-error-disclosure", SecurityRuleIds.HttpErrorDetailsExposed, 500, 500)]
-    [InlineData("http-security-headers", SecurityRuleIds.HttpServerHeadersExposed, 200, 200)]
-    [InlineData("docker-exposed-ports", SecurityRuleIds.DatabasePortExposed, 200, 200)]
-    [InlineData("swagger-exposure", SecurityRuleIds.SwaggerExposedInProduction, 200, 404)]
-    [InlineData("rate-limiting", SecurityRuleIds.RateLimitExceededOrMissing, 200, 429)]
-    [InlineData("jwt-validation", SecurityRuleIds.JwtValidationFailure, 200, 401)]
-    [InlineData("dependency-vulnerability-scan", SecurityRuleIds.VulnerableDependencyDetected, 200, 200)]
-    [InlineData("secrets-management", SecurityRuleIds.SecretDetectedInConfiguration, 200, 200)]
-    [InlineData("cicd-pipeline-gate", SecurityRuleIds.CiCdSecurityGateFailed, 200, 200)]
-    [InlineData("audit-integrity", SecurityRuleIds.AuditIntegrityOrWriterDegraded, 200, 200)]
-    public async Task Orchestrator_ExecutesAll10Scenarios_InVulnerableAndSecureModes_ProducesSanitizedEvidence_AndAlerts(
+    [InlineData("http-error-disclosure", SecurityRuleIds.HttpErrorDetailsExposed, 500, 500, nameof(EvidenceOriginType.Real))]
+    [InlineData("http-security-headers", SecurityRuleIds.HttpServerHeadersExposed, 500, 500, nameof(EvidenceOriginType.Real))]
+    [InlineData("docker-exposed-ports", SecurityRuleIds.DatabasePortExposed, 200, 200, nameof(EvidenceOriginType.ConfigurationAnalysis))]
+    [InlineData("swagger-exposure", SecurityRuleIds.SwaggerExposedInProduction, 200, 404, nameof(EvidenceOriginType.Real))]
+    [InlineData("rate-limiting", SecurityRuleIds.RateLimitExceededOrMissing, 200, 429, nameof(EvidenceOriginType.Real))]
+    [InlineData("jwt-validation", SecurityRuleIds.JwtValidationFailure, 200, 401, nameof(EvidenceOriginType.Real))]
+    [InlineData("dependency-vulnerability-scan", SecurityRuleIds.VulnerableDependencyDetected, 200, 200, nameof(EvidenceOriginType.Fixture))]
+    [InlineData("secrets-management", SecurityRuleIds.SecretDetectedInConfiguration, 200, 200, nameof(EvidenceOriginType.Real))]
+    [InlineData("cicd-pipeline-gate", SecurityRuleIds.CiCdSecurityGateFailed, 200, 200, nameof(EvidenceOriginType.ConfigurationAnalysis))]
+    [InlineData("audit-integrity", SecurityRuleIds.AuditIntegrityOrWriterDegraded, 200, 200, nameof(EvidenceOriginType.Real))]
+    public async Task Orchestrator_ExecutesAll10Scenarios_AgainstRealDemoPlaneAndArtifacts_ProducesTerminalOutput_AndAlerts(
         string scenarioId,
         string expectedVulnerableRuleId,
         int expectedVulnHttpStatus,
-        int expectedSecureHttpStatus)
+        int expectedSecureHttpStatus,
+        string expectedOrigin)
     {
-        using var client = _factory.CreateClient();
-        var auditStore = _factory.Services.GetRequiredService<IAuditStore>();
-        var orchestrator = _factory.Services.GetRequiredService<ScenarioOrchestrator>();
+        using var client = _controlFactory.CreateClient();
+        var auditStore = _controlFactory.Services.GetRequiredService<IAuditStore>();
+        var orchestrator = _controlFactory.Services.GetRequiredService<ScenarioOrchestrator>();
         await orchestrator.ResetScenariosAsync();
         await auditStore.ResetAsync();
 
@@ -60,9 +84,12 @@ public sealed class SecurityLabsIntegrationTests : IClassFixture<WebApplicationF
         Assert.Equal("Completed", vulnResult.State);
         Assert.Equal(expectedVulnHttpStatus, vulnResult.HttpStatusObserved);
         Assert.Equal(expectedVulnerableRuleId, vulnResult.TriggeredRuleId);
-        Assert.NotNull(vulnResult.EvidenceId);
+        Assert.Equal(expectedOrigin, vulnResult.EvidenceOrigin);
+        Assert.NotNull(vulnResult.TerminalResult);
+        Assert.Contains("PS C:\\Vigilantes>", vulnResult.TerminalResult.StandardOutput, StringComparison.Ordinal);
+        Assert.DoesNotContain(SyntheticLabDefaults.FakeStripeSecret, vulnResult.TerminalResult.StandardOutput, StringComparison.Ordinal);
 
-        // Verify evidence download in JSON and CSV formats is sanitized
+        // Verify evidence download in CSV format is sanitized
         var csvResp = await client.GetAsync($"/api/v1/evidence/{vulnResult.EvidenceId}/download?format=csv");
         Assert.Equal(HttpStatusCode.OK, csvResp.StatusCode);
         var csvText = await csvResp.Content.ReadAsStringAsync();
@@ -78,16 +105,35 @@ public sealed class SecurityLabsIntegrationTests : IClassFixture<WebApplicationF
         Assert.NotNull(secResult);
         Assert.Equal("Completed", secResult.State);
         Assert.Equal(expectedSecureHttpStatus, secResult.HttpStatusObserved);
+        Assert.Equal(expectedOrigin, secResult.EvidenceOrigin);
+        Assert.NotNull(secResult.TerminalResult);
+    }
+
+    [Fact]
+    public void HttpScenarioExecutor_RejectsArbitraryHosts_AndArbitraryPaths()
+    {
+        Assert.Throws<InvalidOperationException>(
+            () => HttpScenarioExecutor.ValidateAllowedTarget(new Uri("https://evil.example.com/attack")));
+
+        Assert.Throws<ArgumentException>(() => new HttpScenarioExecutor(
+            id: "arbitrary-path-test",
+            name: "Invalid Path Test",
+            moduleId: "MOD-02",
+            relativePath: "/arbitrary/shell",
+            vulnerableDisplayCommand: "cmd",
+            secureDisplayCommand: "cmd",
+            vulnerableRuleId: null,
+            secureRuleId: null,
+            httpClientFactory: new InMemoryDemoPlaneHttpClientFactory(_vulnFactory, _secFactory)));
     }
 
     [Fact]
     public async Task Orchestrator_Returns409ConflictWhenScenarioAlreadyRunning_And403ForbiddenForViewerRole()
     {
-        using var client = _factory.CreateClient();
-        var orchestrator = _factory.Services.GetRequiredService<ScenarioOrchestrator>();
+        using var client = _controlFactory.CreateClient();
+        var orchestrator = _controlFactory.Services.GetRequiredService<ScenarioOrchestrator>();
         await orchestrator.ResetScenariosAsync();
 
-        // Force scenario state to Running to test state machine 409 Conflict
         orchestrator.ForceScenarioStatusForTesting("swagger-exposure", ScenarioStatus.Running);
 
         var conflictResp = await client.PostAsJsonAsync(
@@ -97,7 +143,6 @@ public sealed class SecurityLabsIntegrationTests : IClassFixture<WebApplicationF
 
         await orchestrator.ResetScenariosAsync("swagger-exposure");
 
-        // Test RBAC: Viewer role cannot execute mutable operations
         using var viewerReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/executions")
         {
             Content = JsonContent.Create(new StartExecutionRequestDto("swagger-exposure", "Vulnerable", Guid.NewGuid()))
@@ -111,11 +156,8 @@ public sealed class SecurityLabsIntegrationTests : IClassFixture<WebApplicationF
     [Fact]
     public async Task DemoPlaneServices_VulnerableVsSecure_CompareHttpErrors_Headers_Swagger_RateLimit_AndJwt()
     {
-        await using var vulnFactory = new WebApplicationFactory<VulnerableApiMarker>();
-        await using var secFactory = new WebApplicationFactory<SecureApiMarker>();
-
-        using var vulnClient = vulnFactory.CreateClient();
-        using var secClient = secFactory.CreateClient();
+        using var vulnClient = _vulnFactory.CreateClient();
+        using var secClient = _secFactory.CreateClient();
 
         // 1. Swagger UI exposure: 200 in Vulnerable vs 404 in Secure
         var vulnSwagger = await vulnClient.GetAsync("/swagger/index.html");
@@ -137,20 +179,7 @@ public sealed class SecurityLabsIntegrationTests : IClassFixture<WebApplicationF
         Assert.Contains("https://demo.local/problems/internal-error", secErrText, StringComparison.Ordinal);
         Assert.True(secErr.Headers.Contains("X-Content-Type-Options"));
 
-        // 3. Rate Limiting: 6 requests -> Vulnerable returns 200 on 6th; Secure returns 429 on 6th
-        for (var i = 1; i <= 5; i++)
-        {
-            var r = await secClient.GetAsync("/demo/rate-limit");
-            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
-        }
-
-        var sixthSecure = await secClient.GetAsync("/demo/rate-limit");
-        Assert.Equal(HttpStatusCode.TooManyRequests, sixthSecure.StatusCode);
-
-        var sixthVuln = await vulnClient.GetAsync("/demo/rate-limit");
-        Assert.Equal(HttpStatusCode.OK, sixthVuln.StatusCode);
-
-        // 4. JWT Bearer Validation: token with invalid audience -> Accepted (200) by Vulnerable, Rejected (401) by Secure
+        // 3. JWT Bearer Validation: token with invalid audience -> Accepted (200) by Vulnerable, Rejected (401) by Secure
         var badAudienceToken = SyntheticLabDefaults.CreateSyntheticJwt(
             SyntheticLabDefaults.SyntheticJwtIssuer,
             SyntheticLabDefaults.SyntheticJwtInvalidAudience);
@@ -172,5 +201,38 @@ public sealed class SecurityLabsIntegrationTests : IClassFixture<WebApplicationF
         secValidJwtReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", validToken);
         var secValidJwtResp = await secClient.SendAsync(secValidJwtReq);
         Assert.Equal(HttpStatusCode.OK, secValidJwtResp.StatusCode);
+    }
+
+    private sealed class InMemoryDemoPlaneHttpClientFactory : IHttpClientFactory
+    {
+        private readonly WebApplicationFactory<VulnerableApiMarker> _vulnFactory;
+        private readonly WebApplicationFactory<SecureApiMarker> _secFactory;
+
+        public InMemoryDemoPlaneHttpClientFactory(
+            WebApplicationFactory<VulnerableApiMarker> vulnFactory,
+            WebApplicationFactory<SecureApiMarker> secFactory)
+        {
+            _vulnFactory = vulnFactory;
+            _secFactory = secFactory;
+        }
+
+        public HttpClient CreateClient(string name)
+        {
+            if (string.Equals(name, HttpScenarioExecutor.VulnerableClientName, StringComparison.OrdinalIgnoreCase))
+            {
+                var c = _vulnFactory.CreateClient();
+                c.BaseAddress = new Uri("http://vulnerable-api:8080");
+                return c;
+            }
+
+            if (string.Equals(name, HttpScenarioExecutor.SecureClientName, StringComparison.OrdinalIgnoreCase))
+            {
+                var c = _secFactory.CreateClient();
+                c.BaseAddress = new Uri("http://secure-api:8080");
+                return c;
+            }
+
+            throw new InvalidOperationException($"Unknown HttpClient name '{name}'.");
+        }
     }
 }

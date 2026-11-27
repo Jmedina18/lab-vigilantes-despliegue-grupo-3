@@ -125,3 +125,38 @@ El servidor emite mensajes tipados a los clientes suscritos:
   }
 }
 ```
+
+
+---
+
+## 5. Contratos de Terminal Visual (`ScenarioCommand` y `CommandExecutionResult`)
+
+La UI muestra el comando equivalente de PowerShell mediante `ScenarioCommand` (`IsEditable = false`), pero invoca únicamente `POST /api/v1/executions` con `{ "scenarioId": "...", "mode": "Vulnerable|Secure", "presentationSessionId": "..." }`.
+
+La respuesta `ScenarioExecutionResponseDto` incluye el bloque `terminalResult` (`CommandExecutionResult`) y la clasificación `evidenceOrigin` (`Real`, `Fixture` o `ConfigurationAnalysis`):
+
+```json
+{
+  "runId": "1259a920-73c0-470f-b4b1-4133a25b3bc8",
+  "scenarioId": "swagger-exposure",
+  "state": "Completed",
+  "mode": "Vulnerable",
+  "correlationId": "da071690-cba7-47de-a232-1f9e733d46ca",
+  "httpStatusObserved": 200,
+  "durationMs": 14,
+  "isSimulated": false,
+  "evidenceId": "ev-swagger-exposure-vulnerable-9081b2c3",
+  "triggeredRuleId": "SEC-SWAGGER-001",
+  "evidenceOrigin": "Real",
+  "terminalResult": {
+    "command": "Invoke-WebRequest -Uri \"http://vulnerable-api:8080/swagger/index.html\" -Method GET",
+    "exitCode": 0,
+    "httpStatus": 200,
+    "standardOutput": "PS C:\\Vigilantes> Invoke-WebRequest -Uri \"http://vulnerable-api:8080/swagger/index.html\" -Method GET\nHTTP/1.1 200 OK\n...",
+    "standardError": "",
+    "durationMs": 14,
+    "correlationId": "da071690-cba7-47de-a232-1f9e733d46ca",
+    "evidenceType": "Real"
+  }
+}
+```

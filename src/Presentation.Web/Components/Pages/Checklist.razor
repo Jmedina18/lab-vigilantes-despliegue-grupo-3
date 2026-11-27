@@ -15,7 +15,15 @@
                        Variant="@(CompletedCount == 10 ? "secure" : "warning")" />
     </div>
 
+    <section class="soc-card">
+        <h2 class="soc-card-title">1. Por qué existe este gate</h2>
+        <p class="soc-theory-text">@State.GetModule("MOD-10").TheorySummary</p>
+    </section>
+
+    <PresentationGuide Module="@State.GetModule("MOD-10")" />
+
     <div class="soc-card">
+        <h2 class="soc-card-title">2. Controles y evidencia requerida</h2>
         <div class="soc-checklist-list">
             @foreach (var item in State.GetChecklist())
             {
@@ -28,6 +36,7 @@
                     <div class="soc-check-content">
                         <strong>@item.Title</strong>
                         <span>Categoría: @item.Category @(item.VerifiedAtUtc is not null ? $"· Verificado por {item.VerifiedBy} ({item.VerifiedAtUtc:HH:mm:ss} UTC)" : "")</span>
+                        <span class="soc-check-evidence"><strong>Evidencia esperada:</strong> @EvidenceFor(item.Id)</span>
                     </div>
                 </label>
             }
@@ -37,6 +46,21 @@
 
 @code {
     private int CompletedCount => State.GetChecklist().Count(c => c.IsCompleted);
+
+    private static string EvidenceFor(int id) => id switch
+    {
+        1 => "Respuesta RFC 9457 y Swagger UI = 404 en Production.",
+        2 => "Salida de docker compose config/ps sin base de datos publicada al host.",
+        3 => "Cabeceras observadas: nosniff, DENY y sin Server/X-Powered-By.",
+        4 => "Reporte NuGet Audit y Dependency-Check por debajo del umbral aprobado.",
+        5 => "SBOM SPDX y reporte Trivy de la imagen final.",
+        6 => "Secret scan limpio y consumo mediante /run/secrets/ISecretProvider.",
+        7 => "Prueba 401 para audience inválida y autorización por rol.",
+        8 => "Pruebas automatizadas, incluido HTTP 429 en la sexta solicitud.",
+        9 => "Workflow con SHA completo, permissions mínimos y security gate PASS.",
+        10 => "Integridad SHA-256, health ready, reset/rollback y smoke test.",
+        _ => "Artefacto verificable asociado al control."
+    };
 
     protected override void OnInitialized()
     {

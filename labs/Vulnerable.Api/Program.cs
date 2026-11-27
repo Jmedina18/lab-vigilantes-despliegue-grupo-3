@@ -1,5 +1,12 @@
 using SyntheticData;
 
+if (args.Contains("--healthcheck", StringComparer.OrdinalIgnoreCase))
+{
+    using var hc = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+    using var resp = await hc.GetAsync("http://127.0.0.1:8080/health/live");
+    Environment.Exit(resp.IsSuccessStatusCode ? 0 : 1);
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();

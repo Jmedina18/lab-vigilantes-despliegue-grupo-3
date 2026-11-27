@@ -155,3 +155,23 @@ Las decisiones estructurales del sistema se encuentran documentadas formalmente 
 - [ADR-002-demo-isolation.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/ADR/ADR-002-demo-isolation.md) — Separación Control Plane / Demo Plane, estrategia `IDemoScenario` y aislamiento en Docker Compose.
 - [ADR-003-audit-storage.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/ADR/ADR-003-audit-storage.md) — Almacenamiento de auditoría en PostgreSQL con cadena de hashes SHA-256 y modo *fail-closed*.
 - [ADR-004-openapi-production.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/ADR/ADR-004-openapi-production.md) — Gestión de contratos OpenAPI versionados (`docs/openapi.yaml`) frente a deshabilitación de Swagger UI en producción.
+
+
+---
+
+## 8. Ejecutores Controlados y Terminal Visual (Actualización de Ejecución Real)
+
+Para garantizar honestidad técnica absoluta durante la exposición académica, `BuiltInDemoScenarios` reemplaza cualquier respuesta preconstruida por cinco ejecutores especializados en `src/Infrastructure/Scenarios/Executors/`:
+
+| Ejecutor | Módulos que Resuelve | Origen (`EvidenceOriginType`) | Comportamiento Técnico |
+| --- | --- | --- | --- |
+| **`HttpScenarioExecutor`** | `MOD-02` (`/demo/error`), `MOD-04` (`/swagger/index.html`), `MOD-06` (`/demo/protected`), `MOD-08` (`/demo/secret-status`) | `Real` | Envía peticiones HTTP reales desde `Presentation.Api` exclusivamente hacia `http://vulnerable-api:8080` y `http://secure-api:8080`. Valida lista blanca de hosts y rutas relativas. |
+| **`BurstHttpScenarioExecutor`** | `MOD-05` (`/demo/rate-limit`) | `Real` | Ejecuta una ráfaga controlada de 6 solicitudes HTTP reales contra ambos contenedores, observando `200×6` en `Vulnerable.Api` frente a `200×5 + 429 Too Many Requests` en `Secure.Api`. |
+| **`ConfigurationAnalysisExecutor`** | `MOD-03` (`compose.yaml`), `MOD-09` (`.github/workflows/*.yml`) | `ConfigurationAnalysis` | Analiza los archivos reales de configuración del repositorio para verificar aislamiento de redes (`internal: true`, binding `127.0.0.1`) y endurecimiento de GitHub Actions (`permissions: contents: read` y SHA pinning de 40 caracteres). |
+| **`ArtifactInspectionExecutor`** | `MOD-07` (`evidence/samples/*`) | `Fixture` | Lee e inspecciona los reportes locales congelados (`nuget-audit.json`, `dependency-check.json`, `sbom.spdx.json`, `trivy-image.json`) para operación 100% offline. |
+| **`AuditIntegrityExecutor`** | `MOD-11` (`PostgreSQL SHA-256 Chain`) | `Real` | Verifica matemáticamente la cadena de hashes SHA-256 almacenada en PostgreSQL (`IAuditStore`) y demuestra la detección inmediata de cualquier fila adulterada (`SEC-LOG-001`). |
+
+### Terminal Visual (`ScenarioTerminal.razor`) y Cero Fallback Silencioso
+- La interfaz Blazor presenta una terminal visual estilo PowerShell por cada entorno (**Vulnerable** y **Seguro**) con el comando `ScenarioCommand` en modo de sólo lectura (`IsEditable = false`).
+- El navegador **nunca** envía comandos, URLs ni argumentos arbitrarios: envía únicamente `ScenarioId + Mode` a `POST /api/v1/executions`.
+- **Sin fallback silencioso:** `PresentationStateService` ya no fabrica respuestas simuladas en el frontend si `Presentation.Api` no responde; cualquier error de red o bloqueo *fail-closed* (`503 AUDIT DEGRADED`) se presenta de forma transparente en la terminal.

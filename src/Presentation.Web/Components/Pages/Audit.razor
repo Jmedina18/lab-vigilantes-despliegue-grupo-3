@@ -17,6 +17,14 @@
         </div>
     </div>
 
+    <section class="soc-card">
+        <h2 class="soc-card-title">1. Integridad detectable y bloqueo Fail-Closed</h2>
+        <p class="soc-theory-text">@State.GetModule("MOD-11").TheorySummary</p>
+        <div class="soc-hash-formula">RecordHash = SHA256(CanonicalEventJson + PreviousHash)</div>
+    </section>
+
+    <PresentationGuide Module="@State.GetModule("MOD-11")" />
+
     @if (_integrityReport is not null)
     {
         <div class="soc-alert-banner @(_integrityReport.IsValid ? "soc-banner-secure" : "soc-banner-critical")">
@@ -26,7 +34,8 @@
     }
 
     <div class="soc-card">
-        <h2 class="soc-card-title">Bitácora de Eventos Auditados (Redacción SensitiveDataRedactor Aplicada)</h2>
+        <h2 class="soc-card-title">2. Bitácora de la sesión (espejo local para presentación)</h2>
+        <p class="soc-source-note">La verificación persistente de PostgreSQL corresponde al endpoint <code>/api/v1/audit/integrity</code>. Esta tabla refleja los eventos disponibles en la sesión Blazor.</p>
         @if (State.GetEvents().Count == 0)
         {
             <div class="soc-empty-box">Sin eventos registrados todavía.</div>

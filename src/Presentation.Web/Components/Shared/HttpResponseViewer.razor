@@ -21,7 +21,8 @@
         <div class="soc-http-meta">
             <span><strong>RunId:</strong> @Execution.RunId.ToString("D")[..8]...</span>
             <span><strong>CorrelationId:</strong> @Execution.CorrelationId.ToString("D")[..8]...</span>
-            <span><strong>Origen:</strong> @(Execution.IsSimulated ? "Fixture Reproducible Offline (IsSimulated=true)" : "Ejecución Local Controlada (IsSimulated=false)")</span>
+            <span><strong>Origen:</strong> @(Execution.IsSimulated ? "Fixture reproducible offline (IsSimulated=true)" : "Escenario registrado en Control API (IsSimulated=false)")</span>
+            <span><strong>Estado:</strong> @Execution.State</span>
             @if (!string.IsNullOrWhiteSpace(Execution.TriggeredRuleId))
             {
                 <SecurityBadge Code="@Execution.TriggeredRuleId" Label="REGLA ACTIVADA" Variant="warning" />

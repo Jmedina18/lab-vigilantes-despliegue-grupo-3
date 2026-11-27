@@ -2,6 +2,7 @@ using Application.Contracts;
 using Application.Services;
 using Infrastructure.Persistence;
 using Infrastructure.Scenarios;
+using Infrastructure.Scenarios.Executors;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,13 +33,35 @@ public static class DependencyInjection
             }
         });
 
+        var vulnerableApiBaseUrl = configuration["DemoPlane:VulnerableApiBaseUrl"] ?? "http://vulnerable-api:8080";
+        var secureApiBaseUrl = configuration["DemoPlane:SecureApiBaseUrl"] ?? "http://secure-api:8080";
+
+        var vulnUri = new Uri(vulnerableApiBaseUrl);
+        var secUri = new Uri(secureApiBaseUrl);
+        HttpScenarioExecutor.ValidateAllowedTarget(vulnUri);
+        HttpScenarioExecutor.ValidateAllowedTarget(secUri);
+
+        services.AddHttpClient(HttpScenarioExecutor.VulnerableClientName, client =>
+        {
+            client.BaseAddress = vulnUri;
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
+
+        services.AddHttpClient(HttpScenarioExecutor.SecureClientName, client =>
+        {
+            client.BaseAddress = secUri;
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
+
         services.AddSingleton<IAuditStore, PostgresAuditStore>();
         services.AddSingleton<AuditPipelineService>();
 
-        foreach (var scenario in BuiltInDemoScenarios.CreateAll())
+        services.AddSingleton<IEnumerable<IDemoScenario>>(sp =>
         {
-            services.AddSingleton<IDemoScenario>(scenario);
-        }
+            var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
+            var auditStore = sp.GetRequiredService<IAuditStore>();
+            return BuiltInDemoScenarios.CreateAll(httpFactory, auditStore);
+        });
 
         services.AddSingleton<ScenarioOrchestrator>();
         return services;

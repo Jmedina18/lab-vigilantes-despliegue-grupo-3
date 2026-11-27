@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Application.Contracts;
 using Demo.Contracts;
 using Domain.Entities;
@@ -11,10 +10,10 @@ public sealed class ScenarioOrchestrator
 {
     private readonly IReadOnlyDictionary<string, IDemoScenario> _scenarios;
     private readonly AuditPipelineService _auditPipeline;
-    private readonly ConcurrentDictionary<string, ScenarioStatus> _scenarioStates = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<Guid, ScenarioExecutionResponseDto> _executionsById = new();
-    private readonly ConcurrentDictionary<string, ScenarioExecutionResponseDto> _executionsByIdempotencyKey = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _scenarioLocks = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ScenarioStatus> _scenarioStates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, ScenarioExecutionResponseDto> _executionsById = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ScenarioExecutionResponseDto> _executionsByIdempotencyKey = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _scenarioLocks = new(StringComparer.OrdinalIgnoreCase);
 
     public ScenarioOrchestrator(
         IEnumerable<IDemoScenario> scenarios,
@@ -70,7 +69,6 @@ public sealed class ScenarioOrchestrator
         string actorId = "presenter",
         CancellationToken cancellationToken = default)
     {
-        // Fail-Closed check BEFORE changing state or invoking any Demo Plane logic
         _auditPipeline.EnsureAuditAvailableOrFailClosed();
 
         if (!_scenarios.TryGetValue(scenarioId, out var scenario))
@@ -120,12 +118,21 @@ public sealed class ScenarioOrchestrator
 
             var result = await scenario.ExecuteAsync(context, cancellationToken);
 
+            var originString = result.OriginType.ToString();
+            var sanitizedTerminal = result.TerminalResult is null
+                ? null
+                : result.TerminalResult with
+                {
+                    StandardOutput = SensitiveDataRedactor.Redact(result.TerminalResult.StandardOutput),
+                    StandardError = SensitiveDataRedactor.Redact(result.TerminalResult.StandardError)
+                };
+
             var evidence = await _auditPipeline.SaveSanitizedEvidenceAsync(
                 scenarioId: scenario.Id,
                 mode: mode,
                 correlationId: execution.CorrelationId,
                 isSimulated: result.IsSimulated,
-                evidenceType: "ScenarioObservation",
+                evidenceType: originString,
                 rawPayloadJson: result.RawObservationJson,
                 cancellationToken: cancellationToken);
 
@@ -167,7 +174,9 @@ public sealed class ScenarioOrchestrator
                 EvidenceId: execution.EvidenceId,
                 TriggeredRuleId: execution.TriggeredRuleId,
                 ObservationSummary: result.Summary,
-                SanitizedPayloadJson: evidence.SanitizedPayloadJson);
+                SanitizedPayloadJson: evidence.SanitizedPayloadJson,
+                TerminalResult: sanitizedTerminal,
+                EvidenceOrigin: originString);
 
             _executionsById[execution.RunId] = responseDto;
             if (!string.IsNullOrWhiteSpace(idempotencyKey))

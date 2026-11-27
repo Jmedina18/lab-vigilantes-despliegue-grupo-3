@@ -345,6 +345,19 @@ app.MapGet("/api/v1/audit/integrity", async (
     return Results.Ok(report);
 });
 
+// Toggle Simulated PostgreSQL Audit Store Failure (Fail-Closed Demonstration)
+app.MapPost("/api/v1/audit/simulate-failure", (
+    AuditPipelineService auditPipeline,
+    [FromBody] Presentation.Api.SimulateAuditFailureRequestDto request) =>
+{
+    auditPipeline.SetSimulatedFailure(request.SimulateFailure);
+    return Results.Ok(new
+    {
+        isAuditDegraded = auditPipeline.IsAuditDegraded,
+        status = auditPipeline.IsAuditDegraded ? "AUDIT DEGRADED" : "LAB READY"
+    });
+});
+
 // Query Security Alerts
 app.MapGet("/api/v1/alerts", async (
     string? status,
@@ -482,4 +495,5 @@ app.Run();
 namespace Presentation.Api
 {
     public sealed class ControlPlaneApiMarker;
+    public sealed record SimulateAuditFailureRequestDto(bool SimulateFailure);
 }
