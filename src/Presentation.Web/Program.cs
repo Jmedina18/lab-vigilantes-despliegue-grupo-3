@@ -32,6 +32,22 @@ app.MapRazorComponents<App>()
 
 app.MapGet("/health/live", () => Results.Ok(new { status = "Healthy", service = "Presentation.Web" }));
 
+// Browser-accessible route for live MOD-04 Swagger/OpenAPI inspection (Vulnerable 200 OK vs Secure 404 Not Found)
+app.MapGet("/demo-plane/{target}/{**subpath}", async (
+    string target,
+    string? subpath,
+    HttpContext httpContext,
+    IHttpClientFactory httpClientFactory,
+    CancellationToken ct) =>
+{
+    var client = httpClientFactory.CreateClient("ControlPlaneApi");
+    using var resp = await client.GetAsync($"/api/v1/demo-plane/{target}/{subpath}", ct);
+    httpContext.Response.StatusCode = (int)resp.StatusCode;
+    httpContext.Response.ContentType = resp.Content.Headers.ContentType?.ToString() ?? "text/html; charset=utf-8";
+    var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
+    await httpContext.Response.Body.WriteAsync(bytes, ct);
+});
+
 // Forward /api/v1/* requests from localhost:5080 (Windows host PowerShell) to internal Presentation.Api container
 app.Map("/api/v1/{**path}", async (string? path, HttpContext httpContext, IHttpClientFactory httpClientFactory, CancellationToken ct) =>
 {

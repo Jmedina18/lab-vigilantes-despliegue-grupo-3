@@ -32,7 +32,63 @@ app.UseDeveloperExceptionPage();
 // 2. Swagger / OpenAPI enabled unconditionally even when Environment == Production
 app.MapOpenApi();
 app.MapGet("/swagger/index.html", () =>
-    Results.Content("<html><body><h1>Vulnerable.Api Swagger UI (ENABLED IN PRODUCTION)</h1></body></html>", "text/html"));
+    Results.Content("""
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Vulnerable.Api Swagger UI (ENABLED IN PRODUCTION)</title>
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; }
+    .topbar { background: #1e293b; border-bottom: 2px solid #ef4444; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    .topbar h1 { margin: 0; font-size: 1.15rem; color: #fca5a5; }
+    .badge { background: #ef4444; color: #fff; padding: 4px 10px; border-radius: 4px; font-size: 0.78rem; font-weight: 700; }
+    .container { max-width: 1080px; margin: 24px auto; padding: 0 20px; }
+    .info-card { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 18px; margin-bottom: 20px; }
+    .info-card h2 { margin-top: 0; color: #38bdf8; }
+    .info-card a { color: #38bdf8; font-family: monospace; }
+    .op-card { background: #1e293b; border: 1px solid #334155; border-left: 5px solid #38bdf8; border-radius: 6px; padding: 12px 16px; margin-bottom: 10px; display: flex; align-items: center; gap: 14px; }
+    .method-get { background: #0284c7; color: #fff; font-weight: 700; padding: 4px 12px; border-radius: 4px; font-family: monospace; font-size: 0.85rem; }
+    .op-path { font-family: monospace; font-size: 0.95rem; font-weight: 700; color: #f1f5f9; }
+    .op-summary { color: #94a3b8; font-size: 0.88rem; }
+    pre { background: #090d16; border: 1px solid #334155; border-radius: 6px; padding: 16px; overflow-x: auto; color: #a7f3d0; font-size: 0.82rem; line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>Vulnerable.Api Swagger UI (ENABLED IN PRODUCTION) — OpenAPI 3.1</h1>
+    <span class="badge">ASPNETCORE_ENVIRONMENT = Production (SEC-SWAGGER-001)</span>
+  </div>
+  <div class="container">
+    <div class="info-card">
+      <h2>Vulnerable.Api v1.0.0 <small style="font-size:0.8rem;background:#334155;padding:3px 8px;border-radius:4px;">OAS 3.1</small></h2>
+      <p>Catálogo interactivo OpenAPI expuesto públicamente en entorno de <strong>Producción</strong> sin restricción <code>IsDevelopment()</code>.</p>
+      <p>Documento JSON OpenAPI generado en vivo por ASP.NET Core: <a id="oas-link" href="/demo-plane/vulnerable/openapi/v1.json" target="_blank">/openapi/v1.json</a></p>
+    </div>
+    <h3>Endpoints Descubiertos en el Esquema OpenAPI</h3>
+    <div id="endpoints">
+      <div class="op-card"><span class="method-get">GET</span><span class="op-path">/demo/error</span><span class="op-summary">Procesamiento de pagos internos (expone Stack Trace si falla)</span></div>
+      <div class="op-card"><span class="method-get">GET</span><span class="op-path">/demo/rate-limit</span><span class="op-summary">Endpoint de consulta de estado sin política RateLimiter</span></div>
+      <div class="op-card"><span class="method-get">GET</span><span class="op-path">/demo/protected</span><span class="op-summary">Ruta protegida con validación JWT Bearer (ValidateAudience=false)</span></div>
+      <div class="op-card"><span class="method-get">GET</span><span class="op-path">/demo/secret-status</span><span class="op-summary">Diagnóstico de configuración y proveedor de secretos (appsettings.json)</span></div>
+      <div class="op-card"><span class="method-get">GET</span><span class="op-path">/health/live</span><span class="op-summary">Sonda de salud del contenedor Vulnerable.Api</span></div>
+    </div>
+    <h3>Especificación OpenAPI 3.1 Generada en Vivo (/openapi/v1.json)</h3>
+    <pre id="openapi-json">Cargando /openapi/v1.json desde el contenedor Vulnerable.Api...</pre>
+  </div>
+  <script>
+    const jsonUrl = window.location.pathname.includes('/demo-plane/vulnerable')
+      ? '/demo-plane/vulnerable/openapi/v1.json'
+      : '/openapi/v1.json';
+    document.getElementById('oas-link').href = jsonUrl;
+    fetch(jsonUrl)
+      .then(r => r.text())
+      .then(t => { document.getElementById('openapi-json').textContent = t; })
+      .catch(e => { document.getElementById('openapi-json').textContent = 'Error cargando /openapi/v1.json: ' + e; });
+  </script>
+</body>
+</html>
+""", "text/html"));
 
 // 3. Real unhandled exception thrown by endpoint; UseDeveloperExceptionPage leaks stack trace + connection metadata
 app.MapGet("/demo/error", string () =>

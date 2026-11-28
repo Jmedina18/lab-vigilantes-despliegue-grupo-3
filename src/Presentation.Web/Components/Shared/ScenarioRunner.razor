@@ -87,6 +87,37 @@
                 </div>
             </div>
 
+            @if (Module.Code == "MOD-04")
+            {
+                <div class="soc-compare-banner" style="margin-bottom: 0.9rem;">
+                    <strong>🌐 Demostración Visual en el Navegador — Comparar Enlaces Swagger / OpenAPI en Vivo</strong>
+                    <div class="soc-compare-banner-grid">
+                        <div class="soc-compare-pill-vuln">
+                            <strong>⚠ Contenedor Vulnerable (<code>vulnerable-api:8080</code> — Expuesto en Producción):</strong>
+                            <div style="margin-top: 0.5rem; display: flex; gap: 0.6rem; flex-wrap: wrap;">
+                                <a href="/demo-plane/vulnerable/swagger/index.html" target="_blank" class="soc-btn soc-btn-vuln" style="text-decoration: none; display: inline-block;">
+                                    ↗ Abrir Swagger UI (200 OK)
+                                </a>
+                                <a href="/demo-plane/vulnerable/openapi/v1.json" target="_blank" class="soc-btn soc-btn-neutral" style="text-decoration: none; display: inline-block;">
+                                    ↗ Ver Documento /openapi/v1.json
+                                </a>
+                            </div>
+                        </div>
+                        <div class="soc-compare-pill-sec">
+                            <strong>✓ Contenedor Seguro (<code>secure-api:8080</code> — Bloqueado en Producción):</strong>
+                            <div style="margin-top: 0.5rem; display: flex; gap: 0.6rem; flex-wrap: wrap;">
+                                <a href="/demo-plane/secure/swagger/index.html" target="_blank" class="soc-btn soc-btn-sec" style="text-decoration: none; display: inline-block;">
+                                    ↗ Probar Swagger UI (404 Not Found)
+                                </a>
+                                <a href="/demo-plane/secure/openapi/v1.json" target="_blank" class="soc-btn soc-btn-neutral" style="text-decoration: none; display: inline-block;">
+                                    ↗ Probar /openapi/v1.json (404 Not Found)
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+
             @if (_isCompareHighlightActive)
             {
                 <div class="soc-compare-banner">

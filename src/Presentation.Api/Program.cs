@@ -490,6 +490,76 @@ app.MapPost("/api/v1/scenarios/{id}/reset", (
 
 app.MapHub<SecurityEventsHub>("/hubs/events");
 
+// Controlled read-only proxy for MOD-04 Swagger/OpenAPI live browser comparison (Vulnerable 200 OK vs Secure 404 Not Found)
+app.MapGet("/api/v1/demo-plane/{target}/{**subpath}", async (
+    string target,
+    string? subpath,
+    HttpContext httpContext,
+    IHttpClientFactory httpClientFactory,
+    CancellationToken ct) =>
+{
+    var normalizedSubpath = "/" + (subpath ?? string.Empty).TrimStart('/');
+    if (!string.Equals(normalizedSubpath, "/swagger/index.html", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(normalizedSubpath, "/openapi/v1.json", StringComparison.OrdinalIgnoreCase))
+    {
+        return Results.Problem(
+            title: "Ruta no permitida en el inspector OpenAPI.",
+            detail: "Solo se permite inspeccionar /swagger/index.html y /openapi/v1.json.",
+            statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    var clientName = string.Equals(target, "vulnerable", StringComparison.OrdinalIgnoreCase)
+        ? "VulnerableApi"
+        : string.Equals(target, "secure", StringComparison.OrdinalIgnoreCase)
+            ? "SecureApi"
+            : null;
+
+    if (clientName is null)
+    {
+        return Results.NotFound();
+    }
+
+    var client = httpClientFactory.CreateClient(clientName);
+    using var resp = await client.GetAsync(normalizedSubpath, ct);
+    httpContext.Response.StatusCode = (int)resp.StatusCode;
+
+    if (!resp.IsSuccessStatusCode)
+    {
+        return Results.Content(
+            $$"""
+            <!DOCTYPE html>
+            <html lang="es">
+            <head>
+              <meta charset="utf-8" />
+              <title>HTTP {{(int)resp.StatusCode}} {{resp.ReasonPhrase}} — Secure.Api (Hardened Production)</title>
+              <style>
+                body { margin: 0; font-family: system-ui, sans-serif; background: #090d16; color: #f8fafc; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+                .card { max-width: 680px; background: #111827; border: 2px solid #10b981; border-radius: 10px; padding: 28px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+                .badge { display: inline-block; background: rgba(16, 185, 129, 0.2); border: 1px solid #10b981; color: #a7f3d0; padding: 4px 10px; border-radius: 4px; font-weight: 700; font-size: 0.8rem; margin-bottom: 12px; }
+                h1 { margin: 0 0 12px 0; color: #34d399; font-size: 1.5rem; }
+                p { color: #cbd5e1; line-height: 1.55; }
+                code { background: #1e293b; padding: 2px 6px; border-radius: 4px; color: #38bdf8; }
+              </style>
+            </head>
+            <body>
+              <div class="card">
+                <span class="badge">✓ HARDENING VERIFICADO EN CONTENEDOR SECURE-API</span>
+                <h1>HTTP {{(int)resp.StatusCode}} ({{resp.ReasonPhrase}})</h1>
+                <p>El contenedor <code>secure-api:8080</code> rechazó el acceso a <code>{{normalizedSubpath}}</code> porque se ejecuta bajo el perfil <code>ASPNETCORE_ENVIRONMENT=Production</code>.</p>
+                <p>En <code>Secure.Api</code>, <code>app.MapOpenApi()</code> y Swagger UI están restringidos estrictamente por <code>if (app.Environment.IsDevelopment())</code>, evitando la exposición pública de metadatos y rutas en producción.</p>
+              </div>
+            </body>
+            </html>
+            """,
+            "text/html; charset=utf-8",
+            statusCode: (int)resp.StatusCode);
+    }
+
+    var contentType = resp.Content.Headers.ContentType?.ToString() ?? "text/plain; charset=utf-8";
+    var body = await resp.Content.ReadAsStringAsync(ct);
+    return Results.Content(body, contentType);
+});
+
 app.Run();
 
 namespace Presentation.Api
