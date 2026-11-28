@@ -182,7 +182,7 @@ La plataforma incluye una **terminal visual interactiva de sólo lectura (`IsEdi
 
 ---
 
-## 9. Ejecución Manual desde el PowerShell de tu PC (Demostración en Vivo ante el Ingeniero)
+## 9. Ejecución Manual desde el PowerShell de tu PC (Demostración en Vivo )
 
 Debido a que los contenedores `vulnerable-api`, `secure-api` y `postgres-audit` viven dentro de redes privadas de Docker (`internal: true`, sin puertos expuestos a Windows por seguridad según **MOD-03**), desde el PowerShell de tu PC puedes demostrar la ejecución real de **dos maneras**:
 

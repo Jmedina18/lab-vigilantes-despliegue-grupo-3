@@ -11,6 +11,9 @@ if (args.Contains("--healthcheck", StringComparer.OrdinalIgnoreCase))
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Suppress Kestrel 'Server' header at the web host engine level
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
+
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 
