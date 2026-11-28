@@ -15,29 +15,6 @@
             </div>
             <h1 class="soc-module-title">@Module.Title</h1>
         </div>
-
-        @if (!string.IsNullOrWhiteSpace(Module.ScenarioId))
-        {
-            <div class="soc-runner-actions">
-                <button type="button" class="soc-btn soc-btn-vuln"
-                    disabled="@(State.IsAuditDegraded || _isVulnRunning || _isSecRunning)"
-                    @onclick="ExecuteVulnerableAsync">
-                    ▶ Ejecutar vulnerable
-                </button>
-                <button type="button" class="soc-btn soc-btn-sec"
-                    disabled="@(State.IsAuditDegraded || _isVulnRunning || _isSecRunning)" @onclick="ExecuteSecureAsync">
-                    ✓ Ejecutar seguro
-                </button>
-                <button type="button" class="soc-btn soc-btn-neutral"
-                    disabled="@(State.IsAuditDegraded || _isVulnRunning || _isSecRunning)" @onclick="ExecuteBothAsync">
-                    ⇄ Ejecutar ambos
-                </button>
-                <button type="button" class="soc-btn soc-btn-neutral" disabled="@(_isVulnRunning || _isSecRunning)"
-                    @onclick="ClearOutputs">
-                    🧹 Limpiar salida
-                </button>
-            </div>
-        }
     </div>
 
     <!-- 1. Qué configuración está mal / Qué técnica permite / Comando de prueba -->
@@ -83,7 +60,26 @@
     @if (!string.IsNullOrWhiteSpace(Module.ScenarioId))
     {
         <section class="soc-card">
-            <h2 class="soc-card-title">Terminales de Verificación en Vivo (Control Plane → Contenedores Internos)</h2>
+            <div class="soc-case-header" style="margin-bottom: 0.85rem;">
+                <h2 class="soc-card-title" style="margin: 0;">Terminales de Verificación en Vivo (Control Plane → Contenedores Internos)</h2>
+                <div class="soc-runner-actions">
+                    <button type="button" class="soc-btn soc-btn-vuln"
+                        disabled="@(State.IsAuditDegraded || _isVulnRunning || _isSecRunning)"
+                        @onclick="ExecuteVulnerableAsync">
+                        ▶ Ejecutar vulnerable
+                    </button>
+                    <button type="button" class="soc-btn soc-btn-sec"
+                        disabled="@(State.IsAuditDegraded || _isVulnRunning || _isSecRunning)"
+                        @onclick="ExecuteSecureAsync">
+                        ✓ Ejecutar seguro
+                    </button>
+                    <button type="button" class="soc-btn soc-btn-neutral"
+                        disabled="@(_isVulnRunning || _isSecRunning)"
+                        @onclick="ClearOutputs">
+                        🧹 Limpiar salida
+                    </button>
+                </div>
+            </div>
             <div class="soc-comparison-grid">
                 <ScenarioTerminal Mode="Vulnerable" Command="@GetCommandForMode("Vulnerable")" Execution="@_vulnerableRun"
                     IsRunning="@_isVulnRunning" IsDisabled="@State.IsAuditDegraded" ErrorMessage="@_vulnError"
