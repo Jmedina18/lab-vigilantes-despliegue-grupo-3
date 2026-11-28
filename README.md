@@ -85,18 +85,25 @@ dotnet test tests/EndToEnd.Tests/EndToEnd.Tests.csproj --no-build
 
 ### Opción A — Ejecución directa con .NET 10 CLI (Modo Local / Offline sin Docker)
 
-Ideal para desarrollo rápido o si Docker Desktop no está encendido (también soporta operación 100% offline):
+Ideal para desarrollo rápido o si Docker Desktop no está encendido (soporta operación 100% offline y pruebas directas con `curl.exe`):
 
-1. **Terminal 1 — Iniciar Control Plane API (`http://127.0.0.1:5100`):**
+1. **Terminal 1 — Iniciar `Vulnerable.Api` (`http://127.0.0.1:5101`):**
+   ```powershell
+   dotnet run --project labs/Vulnerable.Api/Vulnerable.Api.csproj --urls "http://127.0.0.1:5101"
+   ```
+2. **Terminal 2 — Iniciar `Secure.Api` (`http://127.0.0.1:5102`):**
+   ```powershell
+   dotnet run --project labs/Secure.Api/Secure.Api.csproj --urls "http://127.0.0.1:5102"
+   ```
+3. **Terminal 3 — Iniciar `Presentation.Api` (`http://127.0.0.1:5100`):**
    ```powershell
    dotnet run --project src/Presentation.Api/Presentation.Api.csproj --urls "http://127.0.0.1:5100"
    ```
-2. **Terminal 2 — Iniciar Presentación Blazor SOC (`http://127.0.0.1:5080`):**
+4. **Terminal 4 — Iniciar Presentación Blazor SOC (`http://127.0.0.1:5080`):**
    ```powershell
    dotnet run --project src/Presentation.Web/Presentation.Web.csproj --urls "http://127.0.0.1:5080"
    ```
-   *(Nota: Si el puerto `8080` está libre en tu equipo, puedes usar `--urls "http://127.0.0.1:8080"`).*
-3. Abrir en el navegador: **`http://127.0.0.1:5080`**
+5. Abrir en el navegador: **`http://127.0.0.1:5080`** (y puedes probar con `curl.exe` directamente contra `127.0.0.1:5101` y `127.0.0.1:5102`, o contra `127.0.0.1:5080/demo-plane/...`).
 
 ### Opción B — Ejecución completa en contenedores con Docker Compose (PostgreSQL 17 + Redes Internas)
 
@@ -255,3 +262,35 @@ Invoke-LabScenario "cicd-pipeline-gate" "Secure"
 Invoke-LabScenario "audit-integrity" "Vulnerable"
 Invoke-LabScenario "audit-integrity" "Secure"
 ```
+
+### C. Probar todos los escenarios directamente con `curl.exe` (Funciona tanto con Docker Compose como en Modo Local/Offline)
+
+En Windows PowerShell (usando `curl.exe -i` para ver cabeceras HTTP y cuerpo real):
+
+```powershell
+# 1. MOD-02: Errores HTTP 500 y Cabeceras (Stack Trace + X-Powered-By vs. RFC 9457 ProblemDetails + nosniff)
+curl.exe -i http://127.0.0.1:5080/demo-plane/vulnerable/demo/error
+curl.exe -i http://127.0.0.1:5080/demo-plane/secure/demo/error
+
+# 2. MOD-04: Swagger UI y Documento OpenAPI 3.1 en Producción (200 OK vs. 404 Not Found)
+curl.exe -i http://127.0.0.1:5080/demo-plane/vulnerable/swagger/index.html
+curl.exe -i http://127.0.0.1:5080/demo-plane/vulnerable/openapi/v1.json
+curl.exe -i http://127.0.0.1:5080/demo-plane/secure/swagger/index.html
+curl.exe -i http://127.0.0.1:5080/demo-plane/secure/openapi/v1.json
+
+# 3. MOD-05: Rate Limiting (6 peticiones seguidas con curl.exe: 200x6 en Vulnerable vs. 200x5 + 429 en Secure)
+1..6 | ForEach-Object { Write-Host "--- Petición $_ (Vulnerable) ---"; curl.exe -s -o NUL -w "HTTP Status: %{http_code}`n" http://127.0.0.1:5080/demo-plane/vulnerable/demo/rate-limit }
+1..6 | ForEach-Object { Write-Host "--- Petición $_ (Secure) ---"; curl.exe -i http://127.0.0.1:5080/demo-plane/secure/demo/rate-limit }
+
+# 4. MOD-06: Autenticación JWT Bearer con audiencia externa no confiable (200 OK vs. 401 Unauthorized)
+curl.exe -i http://127.0.0.1:5080/demo-plane/vulnerable/demo/protected
+curl.exe -i http://127.0.0.1:5080/demo-plane/secure/demo/protected
+
+# 5. MOD-08: Gestión de Secretos (appsettings.json vs. /run/secrets/stripe_key + ISecretProvider)
+curl.exe -i http://127.0.0.1:5080/demo-plane/vulnerable/demo/secret-status
+curl.exe -i http://127.0.0.1:5080/demo-plane/secure/demo/secret-status
+
+# 6. MOD-11: Verificación en vivo de la cadena de hashes SHA-256 en PostgreSQL
+curl.exe -i http://127.0.0.1:5080/api/v1/audit/integrity
+```
+*(Nota: Si estás en **Modo Local sin Docker — Opción A**, también puedes apuntar `curl.exe -i` directamente a `http://127.0.0.1:5101/demo/error` para `Vulnerable.Api` y `http://127.0.0.1:5102/demo/error` para `Secure.Api`).*

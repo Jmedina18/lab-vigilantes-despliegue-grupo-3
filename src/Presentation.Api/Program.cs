@@ -490,7 +490,18 @@ app.MapPost("/api/v1/scenarios/{id}/reset", (
 
 app.MapHub<SecurityEventsHub>("/hubs/events");
 
-// Controlled read-only proxy for MOD-04 Swagger/OpenAPI live browser comparison (Vulnerable 200 OK vs Secure 404 Not Found)
+// Controlled read-only proxy for live browser & curl inspection of allowlisted Demo Plane endpoints
+HashSet<string> allowedDemoPlanePaths = new(StringComparer.OrdinalIgnoreCase)
+{
+    "/demo/error",
+    "/swagger/index.html",
+    "/openapi/v1.json",
+    "/demo/rate-limit",
+    "/demo/protected",
+    "/demo/secret-status",
+    "/health/live"
+};
+
 app.MapGet("/api/v1/demo-plane/{target}/{**subpath}", async (
     string target,
     string? subpath,
@@ -499,12 +510,11 @@ app.MapGet("/api/v1/demo-plane/{target}/{**subpath}", async (
     CancellationToken ct) =>
 {
     var normalizedSubpath = "/" + (subpath ?? string.Empty).TrimStart('/');
-    if (!string.Equals(normalizedSubpath, "/swagger/index.html", StringComparison.OrdinalIgnoreCase) &&
-        !string.Equals(normalizedSubpath, "/openapi/v1.json", StringComparison.OrdinalIgnoreCase))
+    if (!allowedDemoPlanePaths.Contains(normalizedSubpath))
     {
         return Results.Problem(
-            title: "Ruta no permitida en el inspector OpenAPI.",
-            detail: "Solo se permite inspeccionar /swagger/index.html y /openapi/v1.json.",
+            title: "Ruta no permitida en el inspector del Demo Plane.",
+            detail: $"Solo se permite inspeccionar las rutas controladas: {string.Join(", ", allowedDemoPlanePaths)}.",
             statusCode: StatusCodes.Status400BadRequest);
     }
 
@@ -520,10 +530,38 @@ app.MapGet("/api/v1/demo-plane/{target}/{**subpath}", async (
     }
 
     var client = httpClientFactory.CreateClient(clientName);
-    using var resp = await client.GetAsync(normalizedSubpath, ct);
+    using var forwardReq = new HttpRequestMessage(HttpMethod.Get, normalizedSubpath);
+    if (httpContext.Request.Headers.TryGetValue("Authorization", out var authHeader) &&
+        !string.IsNullOrWhiteSpace(authHeader))
+    {
+        forwardReq.Headers.TryAddWithoutValidation("Authorization", authHeader.ToArray());
+    }
+    else if (string.Equals(normalizedSubpath, "/demo/protected", StringComparison.OrdinalIgnoreCase))
+    {
+        // Default to the synthetic untrusted-audience JWT probe if curl is called without an explicit Authorization header
+        forwardReq.Headers.TryAddWithoutValidation(
+            "Authorization",
+            $"Bearer {Infrastructure.Scenarios.Executors.SyntheticJwtProbeTokenBuilder.CreateUntrustedAudienceJwt()}");
+    }
+
+    using var resp = await client.SendAsync(forwardReq, ct);
     httpContext.Response.StatusCode = (int)resp.StatusCode;
 
-    if (!resp.IsSuccessStatusCode)
+    foreach (var headerName in new[] { "Server", "X-Powered-By", "X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy", "Content-Security-Policy" })
+    {
+        if (resp.Headers.TryGetValues(headerName, out var hVals))
+        {
+            httpContext.Response.Headers[$"X-DemoPlane-{headerName}"] = string.Join(", ", hVals);
+            if (!string.Equals(headerName, "Server", StringComparison.OrdinalIgnoreCase))
+            {
+                httpContext.Response.Headers[headerName] = string.Join(", ", hVals);
+            }
+        }
+    }
+
+    if (!resp.IsSuccessStatusCode &&
+        string.Equals(normalizedSubpath, "/swagger/index.html", StringComparison.OrdinalIgnoreCase) &&
+        httpContext.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase))
     {
         return Results.Content(
             $$"""
@@ -557,7 +595,7 @@ app.MapGet("/api/v1/demo-plane/{target}/{**subpath}", async (
 
     var contentType = resp.Content.Headers.ContentType?.ToString() ?? "text/plain; charset=utf-8";
     var body = await resp.Content.ReadAsStringAsync(ct);
-    return Results.Content(body, contentType);
+    return Results.Content(body, contentType, statusCode: (int)resp.StatusCode);
 });
 
 app.Run();

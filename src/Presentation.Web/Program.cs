@@ -32,7 +32,7 @@ app.MapRazorComponents<App>()
 
 app.MapGet("/health/live", () => Results.Ok(new { status = "Healthy", service = "Presentation.Web" }));
 
-// Browser-accessible route for live MOD-04 Swagger/OpenAPI inspection (Vulnerable 200 OK vs Secure 404 Not Found)
+// Browser & curl-accessible route for live Demo Plane inspection (Vulnerable vs Secure)
 app.MapGet("/demo-plane/{target}/{**subpath}", async (
     string target,
     string? subpath,
@@ -41,9 +41,28 @@ app.MapGet("/demo-plane/{target}/{**subpath}", async (
     CancellationToken ct) =>
 {
     var client = httpClientFactory.CreateClient("ControlPlaneApi");
-    using var resp = await client.GetAsync($"/api/v1/demo-plane/{target}/{subpath}", ct);
+    using var req = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/demo-plane/{target}/{subpath}");
+    foreach (var h in new[] { "Authorization", "Accept" })
+    {
+        if (httpContext.Request.Headers.TryGetValue(h, out var val))
+        {
+            req.Headers.TryAddWithoutValidation(h, val.ToArray());
+        }
+    }
+
+    using var resp = await client.SendAsync(req, ct);
     httpContext.Response.StatusCode = (int)resp.StatusCode;
-    httpContext.Response.ContentType = resp.Content.Headers.ContentType?.ToString() ?? "text/html; charset=utf-8";
+    foreach (var header in resp.Headers)
+    {
+        if (header.Key.StartsWith("X-", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(header.Key, "Referrer-Policy", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(header.Key, "Content-Security-Policy", StringComparison.OrdinalIgnoreCase))
+        {
+            httpContext.Response.Headers[header.Key] = string.Join(", ", header.Value);
+        }
+    }
+
+    httpContext.Response.ContentType = resp.Content.Headers.ContentType?.ToString() ?? "text/plain; charset=utf-8";
     var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
     await httpContext.Response.Body.WriteAsync(bytes, ct);
 });

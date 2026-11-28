@@ -33,8 +33,8 @@ public static class DependencyInjection
             }
         });
 
-        var vulnerableApiBaseUrl = configuration["DemoPlane:VulnerableApiBaseUrl"] ?? "http://vulnerable-api:8080";
-        var secureApiBaseUrl = configuration["DemoPlane:SecureApiBaseUrl"] ?? "http://secure-api:8080";
+        var vulnerableApiBaseUrl = configuration["DemoPlane:VulnerableApiBaseUrl"] ?? "http://127.0.0.1:5101";
+        var secureApiBaseUrl = configuration["DemoPlane:SecureApiBaseUrl"] ?? "http://127.0.0.1:5102";
 
         var vulnUri = new Uri(vulnerableApiBaseUrl);
         var secUri = new Uri(secureApiBaseUrl);
