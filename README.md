@@ -179,3 +179,79 @@ La plataforma incluye una **terminal visual interactiva de sólo lectura (`IsEdi
 | **MOD-08** | `HttpScenarioExecutor` | `GET /demo/secret-status` (`appsettings.json` redactado vs. `/run/secrets/stripe_key` vía `ISecretProvider`) | `REAL (CONTENEDOR INTERNO)` |
 | **MOD-09** | `ConfigurationAnalysisExecutor` | Análisis local de `.github/workflows/ci.yml` y `security.yml` (`permissions: contents: read` y SHA pinning de 40 caracteres) | `ARTEFACTO LOCAL (CONFIG ANALYSIS)` |
 | **MOD-11** | `AuditIntegrityExecutor` | Verificación matemática en vivo de PostgreSQL y cadena de hashes SHA-256 desde `GENESIS` | `REAL (CONTENEDOR INTERNO)` |
+
+---
+
+## 9. Ejecución Manual desde el PowerShell de tu PC (Demostración en Vivo ante el Ingeniero)
+
+Debido a que los contenedores `vulnerable-api`, `secure-api` y `postgres-audit` viven dentro de redes privadas de Docker (`internal: true`, sin puertos expuestos a Windows por seguridad según **MOD-03**), desde el PowerShell de tu PC puedes demostrar la ejecución real de **dos maneras**:
+
+### A. Compilar y ejecutar las 35 pruebas reales con .NET 10 CLI desde tu PowerShell
+
+Abre PowerShell en la carpeta raíz del proyecto y ejecuta:
+
+```powershell
+# 1. Restaurar paquetes y compilar sin warnings ni errores
+dotnet restore
+dotnet build --no-restore
+
+# 2. Ejecutar las 35 pruebas automatizadas (levanta servidores reales en memoria para Vulnerable.Api, Secure.Api y ControlPlane)
+dotnet test --no-build --logger "console;verbosity=normal"
+
+# 3. O probar individualmente la comparación HTTP real entre Vulnerable.Api y Secure.Api (Errores 500, Cabeceras, Swagger 200 vs 404, Rate Limit y JWT 200 vs 401):
+dotnet test tests/Integration.Tests/Integration.Tests.csproj --no-build --filter "FullyQualifiedName~DemoPlaneServices_VulnerableVsSecure"
+
+# 4. O probar individualmente un escenario específico en el Orquestador (ejemplo: secrets-management, rate-limiting, swagger-exposure):
+dotnet test tests/Integration.Tests/Integration.Tests.csproj --no-build --filter "FullyQualifiedName~Orchestrator_ExecutesAll10Scenarios"
+```
+
+### B. Ejecutar en vivo cada módulo desde tu PowerShell contra los contenedores Docker levantados (`http://127.0.0.1:5080`)
+
+Con `docker compose up -d` corriendo, el gateway `http://127.0.0.1:5080` encamina `/api/v1/*` hacia `Presentation.Api` dentro de la red interna de Docker. Copia y pega cualquiera de estos bloques en el **PowerShell de tu PC** para ver la salida real de los contenedores en tu consola:
+
+```powershell
+# Función auxiliar para invocar cualquier escenario en vivo desde el PowerShell de tu PC y ver su salida real:
+function Invoke-LabScenario ([string]$ScenarioId, [string]$Mode) {
+    $body = @{ scenarioId = $ScenarioId; mode = $Mode; presentationSessionId = [guid]::NewGuid() } | ConvertTo-Json
+    $res = Invoke-RestMethod -Uri "http://127.0.0.1:5080/api/v1/executions" -Method POST -ContentType "application/json" -Body $body
+    Write-Host "`n=== [$ScenarioId | $Mode] (HTTP: $($res.httpStatusObserved) | Origen: $($res.evidenceOrigin) | Regla: $($res.triggeredRuleId)) ===" -ForegroundColor Cyan
+    Write-Host $res.terminalResult.standardOutput
+    if ($res.terminalResult.standardError) { Write-Host $res.terminalResult.standardError -ForegroundColor Red }
+}
+
+# MOD-02: Hardening HTTP (Stack Trace + Server Kestrel vs. RFC 9457 ProblemDetails + nosniff)
+Invoke-LabScenario "http-error-disclosure" "Vulnerable"
+Invoke-LabScenario "http-error-disclosure" "Secure"
+
+# MOD-03: Puertos y Redes Docker (Puertos 5101/5432 expuestos vs. redes internal:true)
+Invoke-LabScenario "docker-exposed-ports" "Vulnerable"
+Invoke-LabScenario "docker-exposed-ports" "Secure"
+
+# MOD-04: Swagger UI en Producción (HTTP 200 OK vs. HTTP 404 Not Found)
+Invoke-LabScenario "swagger-exposure" "Vulnerable"
+Invoke-LabScenario "swagger-exposure" "Secure"
+
+# MOD-05: Rate Limiting (Ráfaga de 6 peticiones reales: 200x6 vs. 200x5 + 429 Too Many Requests)
+Invoke-LabScenario "rate-limiting" "Vulnerable"
+Invoke-LabScenario "rate-limiting" "Secure"
+
+# MOD-06: Autenticación JWT Bearer (Mismo token aud=untrusted-external-client: 200 OK vs. 401 Unauthorized)
+Invoke-LabScenario "jwt-validation" "Vulnerable"
+Invoke-LabScenario "jwt-validation" "Secure"
+
+# MOD-07: Dependencias, SBOM y Supply Chain (CVSS 8.2 HIGH vs. 0 vulnerables + SPDX 2.3)
+Invoke-LabScenario "dependency-vulnerability-scan" "Vulnerable"
+Invoke-LabScenario "dependency-vulnerability-scan" "Secure"
+
+# MOD-08: Gestión de Secretos (appsettings.json redactado vs. /run/secrets/stripe_key + ISecretProvider)
+Invoke-LabScenario "secrets-management" "Vulnerable"
+Invoke-LabScenario "secrets-management" "Secure"
+
+# MOD-09: Pipeline CI/CD y Security Gates (Tag mutable @v1 vs. SHA Pinning 40 chars + contents:read)
+Invoke-LabScenario "cicd-pipeline-gate" "Vulnerable"
+Invoke-LabScenario "cicd-pipeline-gate" "Secure"
+
+# MOD-11: Integridad Criptográfica SHA-256 en PostgreSQL
+Invoke-LabScenario "audit-integrity" "Vulnerable"
+Invoke-LabScenario "audit-integrity" "Secure"
+```

@@ -73,6 +73,12 @@
                         @onclick="ExecuteSecureAsync">
                         ✓ Ejecutar seguro
                     </button>
+                    <button type="button"
+                        class="soc-btn soc-btn-compare @(_isCompareHighlightActive ? "active" : "")"
+                        disabled="@(State.IsAuditDegraded || _isVulnRunning || _isSecRunning)"
+                        @onclick="CompareSecurityFindingsAsync">
+                        🔍 @(_isCompareHighlightActive ? "Ocultar comparación" : "Comparar")
+                    </button>
                     <button type="button" class="soc-btn soc-btn-neutral"
                         disabled="@(_isVulnRunning || _isSecRunning)"
                         @onclick="ClearOutputs">
@@ -80,13 +86,33 @@
                     </button>
                 </div>
             </div>
+
+            @if (_isCompareHighlightActive)
+            {
+                <div class="soc-compare-banner">
+                    <strong>🔍 Contraste Semántico de Seguridad y Vulnerabilidad (Resaltado Activo en Terminales)</strong>
+                    <div class="soc-compare-banner-grid">
+                        <div class="soc-compare-pill-vuln">
+                            <strong>⚠ Exposición / Vulnerabilidad Detectada:</strong><br />
+                            @(_vulnerableRun?.ObservationSummary ?? Module.ExpectedVulnerableOutcome)
+                        </div>
+                        <div class="soc-compare-pill-sec">
+                            <strong>✓ Control / Mitigación Verificada:</strong><br />
+                            @(_secureRun?.ObservationSummary ?? Module.ExpectedSecureOutcome)
+                        </div>
+                    </div>
+                </div>
+            }
+
             <div class="soc-comparison-grid">
                 <ScenarioTerminal Mode="Vulnerable" Command="@GetCommandForMode("Vulnerable")" Execution="@_vulnerableRun"
-                    IsRunning="@_isVulnRunning" IsDisabled="@State.IsAuditDegraded" ErrorMessage="@_vulnError"
+                    IsRunning="@_isVulnRunning" IsDisabled="@State.IsAuditDegraded"
+                    HighlightSecurityDiff="@_isCompareHighlightActive" ErrorMessage="@_vulnError"
                     OnExecuteClicked="ExecuteVulnerableAsync" />
 
                 <ScenarioTerminal Mode="Secure" Command="@GetCommandForMode("Secure")" Execution="@_secureRun"
-                    IsRunning="@_isSecRunning" IsDisabled="@State.IsAuditDegraded" ErrorMessage="@_secError"
+                    IsRunning="@_isSecRunning" IsDisabled="@State.IsAuditDegraded"
+                    HighlightSecurityDiff="@_isCompareHighlightActive" ErrorMessage="@_secError"
                     OnExecuteClicked="ExecuteSecureAsync" />
             </div>
         </section>
@@ -145,11 +171,13 @@
     private string? _secError;
     private bool _isVulnRunning;
     private bool _isSecRunning;
+    private bool _isCompareHighlightActive;
 
     protected override void OnParametersSet()
     {
         _vulnError = null;
         _secError = null;
+        _isCompareHighlightActive = false;
         State.SetActiveModule(Module.Code);
         if (!string.IsNullOrWhiteSpace(Module.ScenarioId))
         {
@@ -229,10 +257,19 @@
         }
     }
 
-    private async Task ExecuteBothAsync()
+    private async Task CompareSecurityFindingsAsync()
     {
-        await ExecuteVulnerableAsync();
-        await ExecuteSecureAsync();
+        if (_vulnerableRun is null)
+        {
+            await ExecuteVulnerableAsync();
+        }
+
+        if (_secureRun is null)
+        {
+            await ExecuteSecureAsync();
+        }
+
+        _isCompareHighlightActive = !_isCompareHighlightActive;
     }
 
     private void ClearOutputs()
@@ -241,6 +278,7 @@
         _secureRun = null;
         _vulnError = null;
         _secError = null;
+        _isCompareHighlightActive = false;
         if (!string.IsNullOrWhiteSpace(Module.ScenarioId))
         {
             State.ClearComparison(Module.ScenarioId);

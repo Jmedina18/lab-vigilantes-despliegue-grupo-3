@@ -22,12 +22,6 @@
             <span class="prompt-prefix">PS C:\Vigilantes&gt;</span>
             <code class="prompt-command">@Command.DisplayCommand</code>
         </div>
-        <button type="button"
-                class="soc-btn @(Mode == "Vulnerable" ? "soc-btn-vuln" : "soc-btn-sec")"
-                disabled="@(IsDisabled || IsRunning)"
-                @onclick="OnExecuteClicked">
-            @(IsRunning ? "⏳ Ejecutando..." : $"▶ Ejecutar ({Mode})")
-        </button>
     </div>
 
     @if (Execution is not null)
@@ -58,7 +52,29 @@ Conectando desde Presentation.Api hacia el contenedor interno (@Mode)...</pre>
         }
         else if (Execution?.TerminalResult is not null)
         {
-            <pre class="soc-terminal-stdout">@Execution.TerminalResult.StandardOutput</pre>
+            @if (HighlightSecurityDiff)
+            {
+                <div class="term-highlight-container">
+                    @foreach (var line in SplitLines(Execution.TerminalResult.StandardOutput))
+                    {
+                        if (TryGetSecurityAnnotation(line, Mode, Command.ScenarioId, out var badgeText))
+                        {
+                            <div class="term-line @(Mode == "Vulnerable" ? "term-line-vuln-highlight" : "term-line-sec-highlight")">
+                                <span>@line</span>
+                                <span class="term-finding-tag @(Mode == "Vulnerable" ? "term-finding-tag-vuln" : "term-finding-tag-sec")">@badgeText</span>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="term-line term-line-dimmed">@line</div>
+                        }
+                    }
+                </div>
+            }
+            else
+            {
+                <pre class="soc-terminal-stdout">@Execution.TerminalResult.StandardOutput</pre>
+            }
             @if (!string.IsNullOrWhiteSpace(Execution.TerminalResult.StandardError))
             {
                 <pre class="soc-terminal-stderr">@Execution.TerminalResult.StandardError</pre>
@@ -72,7 +88,7 @@ Conectando desde Presentation.Api hacia el contenedor interno (@Mode)...</pre>
         else
         {
             <pre class="soc-terminal-placeholder">PS C:\Vigilantes&gt; @Command.DisplayCommand
-# Terminal lista (IsEditable = false). Pulse "Ejecutar (@Mode)" para enviar ScenarioId="@Command.ScenarioId" y Mode="@Mode" al ScenarioOrchestrator.</pre>
+# Terminal lista (IsEditable = false). Utilice los botones superiores para enviar ScenarioId="@Command.ScenarioId" y Mode="@Mode" al ScenarioOrchestrator.</pre>
         }
     </div>
 </div>
@@ -83,8 +99,150 @@ Conectando desde Presentation.Api hacia el contenedor interno (@Mode)...</pre>
     [Parameter] public ScenarioExecutionResponseDto? Execution { get; set; }
     [Parameter] public bool IsRunning { get; set; }
     [Parameter] public bool IsDisabled { get; set; }
+    [Parameter] public bool HighlightSecurityDiff { get; set; }
     [Parameter] public string? ErrorMessage { get; set; }
     [Parameter] public EventCallback OnExecuteClicked { get; set; }
+
+    private static IReadOnlyList<string> SplitLines(string text) =>
+        string.IsNullOrEmpty(text)
+            ? []
+            : text.Replace("\r\n", "\n").Split('\n');
+
+    private static bool TryGetSecurityAnnotation(string line, string mode, string scenarioId, out string annotation)
+    {
+        annotation = string.Empty;
+        var trimmed = line.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed) ||
+            trimmed.StartsWith("PS C:\\Vigilantes>", StringComparison.Ordinal) ||
+            trimmed.StartsWith("Target:", StringComparison.Ordinal) ||
+            trimmed.StartsWith("Date:", StringComparison.Ordinal) ||
+            trimmed.StartsWith("Transfer-Encoding:", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var isVuln = string.Equals(mode, "Vulnerable", StringComparison.OrdinalIgnoreCase);
+
+        if (isVuln)
+        {
+            if (trimmed.Contains("Kestrel/10.0-VulnerableLab", StringComparison.OrdinalIgnoreCase))
+            {
+                annotation = "⚠ VULNERABILIDAD: Fingerprinting de versión y perfil del servidor";
+                return true;
+            }
+            if (trimmed.Contains("X-Powered-By:", StringComparison.OrdinalIgnoreCase))
+            {
+                annotation = "⚠ VULNERABILIDAD: Cabecera divulgativa de framework y modo Debug";
+                return true;
+            }
+            if (trimmed.Contains("System.InvalidOperationException", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("ConnectionString:", StringComparison.OrdinalIgnoreCase))
+            {
+                annotation = "⚠ CRÍTICO: Exposición de excepción interna y cadena de conexión";
+                return true;
+            }
+            if (trimmed.StartsWith("at ", StringComparison.Ordinal))
+            {
+                annotation = "⚠ VULNERABILIDAD: Stack Trace interno expuesto al cliente";
+                return true;
+            }
+            if (trimmed.Contains("\"source\":\"appsettings.json\"", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("stripeSecretPreview", StringComparison.OrdinalIgnoreCase))
+            {
+                annotation = "⚠ CRÍTICO: Secreto almacenado en configuración estática (sin bóveda)";
+                return true;
+            }
+            if (trimmed.Contains("Swagger UI (ENABLED IN PRODUCTION)", StringComparison.OrdinalIgnoreCase) ||
+                (string.Equals(scenarioId, "swagger-exposure", StringComparison.OrdinalIgnoreCase) &&
+                 trimmed.StartsWith("HTTP/1.1 200", StringComparison.OrdinalIgnoreCase)))
+            {
+                annotation = "⚠ VULNERABILIDAD: Swagger UI interactivo expuesto en Producción (200 OK)";
+                return true;
+            }
+            if (trimmed.Contains("Request #6 -> HTTP 200", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("Summary: 200x6, 429x0", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("Accepted without rate limiting", StringComparison.OrdinalIgnoreCase))
+            {
+                annotation = "⚠ VULNERABILIDAD: Ausencia de Rate Limiting (6/6 aceptadas sin 429)";
+                return true;
+            }
+            if (trimmed.Contains("ValidateAudience=false", StringComparison.OrdinalIgnoreCase) ||
+                (string.Equals(scenarioId, "jwt-validation", StringComparison.OrdinalIgnoreCase) &&
+                 trimmed.StartsWith("HTTP/1.1 200", StringComparison.OrdinalIgnoreCase)))
+            {
+                annotation = "⚠ CRÍTICO: JWT con audiencia externa no confiable aceptado (200 OK)";
+                return true;
+            }
+            if (trimmed.Contains("VIOLATION", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("0.0.0.0:5432", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("0.0.0.0:5101", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("<MISSING", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("BLOCK_DEPLOYMENT", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("Example.Package", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("DISCREPANCIA", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("IsValid: False", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("TamperedAuditRecord", StringComparison.OrdinalIgnoreCase))
+            {
+                annotation = "⚠ HALLAZGO DE RIESGO DETECTADO";
+                return true;
+            }
+            return false;
+        }
+        else
+        {
+            if (trimmed.StartsWith("Content-Security-Policy:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("X-Content-Type-Options:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("X-Frame-Options:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Referrer-Policy:", StringComparison.OrdinalIgnoreCase))
+            {
+                annotation = "✓ MITIGACIÓN: Cabecera HTTP de seguridad endurecida";
+                return true;
+            }
+            if (trimmed.Contains("application/problem+json", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("https://demo.local/problems/internal-error", StringComparison.OrdinalIgnoreCase))
+            {
+                annotation = "✓ MITIGACIÓN: Error sanitizado bajo RFC 9457 ProblemDetails (sin Stack Trace)";
+                return true;
+            }
+            if (trimmed.Contains("/run/secrets/stripe_key", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("ISecretProvider", StringComparison.OrdinalIgnoreCase))
+            {
+                annotation = "✓ MITIGACIÓN: Secreto montado en /run/secrets vía ISecretProvider";
+                return true;
+            }
+            if (string.Equals(scenarioId, "swagger-exposure", StringComparison.OrdinalIgnoreCase) &&
+                trimmed.StartsWith("HTTP/1.1 404", StringComparison.OrdinalIgnoreCase))
+            {
+                annotation = "✓ MITIGACIÓN: Swagger UI bloqueado en Producción (HTTP 404 Not Found)";
+                return true;
+            }
+            if (trimmed.Contains("Request #6 -> HTTP 429", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("Summary: 200x5, 429x1", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("rate-limit-exceeded", StringComparison.OrdinalIgnoreCase))
+            {
+                annotation = "✓ MITIGACIÓN: Contención activa con HTTP 429 en la 6.ª solicitud";
+                return true;
+            }
+            if (string.Equals(scenarioId, "jwt-validation", StringComparison.OrdinalIgnoreCase) &&
+                (trimmed.StartsWith("HTTP/1.1 401", StringComparison.OrdinalIgnoreCase) ||
+                 trimmed.Contains("Token JWT rechazado por validación estricta", StringComparison.OrdinalIgnoreCase)))
+            {
+                annotation = "✓ MITIGACIÓN: Token con audiencia inválida rechazado (HTTP 401 Unauthorized)";
+                return true;
+            }
+            if (trimmed.Contains(": True", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("PostgreSQL 5432 Published to Host: False", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("Result: PASS", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("GateDecision: PASS", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("VulnerablePackages: 0", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Contains("CADENA ÍNTEGRA", StringComparison.OrdinalIgnoreCase))
+            {
+                annotation = "✓ CONTROL DE SEGURIDAD VERIFICADO";
+                return true;
+            }
+            return false;
+        }
+    }
 
     private string GetStatusLabel()
     {

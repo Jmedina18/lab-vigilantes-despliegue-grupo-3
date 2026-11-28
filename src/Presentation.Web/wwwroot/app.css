@@ -716,3 +716,110 @@ body {
     color: var(--soc-text-muted);
     white-space: pre-wrap;
 }
+
+.soc-btn-compare {
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(168, 85, 247, 0.22));
+    color: #e0f2fe;
+    border: 1px solid #38bdf8;
+}
+
+.soc-btn-compare.active {
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.38), rgba(168, 85, 247, 0.4));
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
+}
+
+.soc-compare-banner {
+    margin-bottom: 0.9rem;
+    padding: 0.85rem 1rem;
+    border-radius: 8px;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    background: linear-gradient(90deg, rgba(239, 68, 68, 0.10), rgba(15, 23, 42, 0.92) 50%, rgba(16, 185, 129, 0.12));
+}
+
+.soc-compare-banner-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 0.85rem;
+    margin-top: 0.5rem;
+}
+
+.soc-compare-pill-vuln {
+    padding: 0.65rem 0.85rem;
+    border-radius: 6px;
+    border-left: 4px solid #ef4444;
+    background: rgba(239, 68, 68, 0.12);
+    color: #fecaca;
+    font-size: 0.84rem;
+    line-height: 1.45;
+}
+
+.soc-compare-pill-sec {
+    padding: 0.65rem 0.85rem;
+    border-radius: 6px;
+    border-left: 4px solid #10b981;
+    background: rgba(16, 185, 129, 0.12);
+    color: #a7f3d0;
+    font-size: 0.84rem;
+    line-height: 1.45;
+}
+
+.term-highlight-container {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.term-line {
+    padding: 2px 6px;
+    border-radius: 4px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    line-height: 1.45;
+}
+
+.term-line-dimmed {
+    color: #64748b;
+    opacity: 0.72;
+}
+
+.term-line-vuln-highlight {
+    background: rgba(239, 68, 68, 0.22);
+    border-left: 3px solid #ef4444;
+    color: #fef2f2;
+    font-weight: 600;
+    padding: 4px 8px;
+    margin: 2px 0;
+    box-shadow: inset 0 0 8px rgba(239, 68, 68, 0.18);
+}
+
+.term-line-sec-highlight {
+    background: rgba(16, 185, 129, 0.22);
+    border-left: 3px solid #10b981;
+    color: #ecfdf5;
+    font-weight: 600;
+    padding: 4px 8px;
+    margin: 2px 0;
+    box-shadow: inset 0 0 8px rgba(16, 185, 129, 0.18);
+}
+
+.term-finding-tag {
+    display: inline-block;
+    margin-left: 0.6rem;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 0.71rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.term-finding-tag-vuln {
+    background: rgba(239, 68, 68, 0.35);
+    border: 1px solid rgba(248, 113, 113, 0.6);
+    color: #fee2e2;
+}
+
+.term-finding-tag-sec {
+    background: rgba(16, 185, 129, 0.35);
+    border: 1px solid rgba(52, 211, 153, 0.6);
+    color: #d1fae5;
+}
