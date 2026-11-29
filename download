@@ -1,1 +1,0 @@
-{"type":"https://demo.local/problems/evidence-not-found","title":"Evidencia no encontrada.","status":404,"detail":"No existe el artefacto '<ID>'.","instance":"/api/v1/evidence/%3CID%3E/download","traceId":"00-a5d083a34f4764dab870add6e9754dcc-8003fb543c12a869-00"}
