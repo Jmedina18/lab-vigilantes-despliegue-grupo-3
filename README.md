@@ -387,3 +387,49 @@ curl.exe -i -X POST -H "Content-Type: application/json" --data "{}" http://127.0
 Resultado esperado: `isValid: false`, `brokenAtSequenceNumber` con el registro alterado y una alerta crítica `SEC-LOG-001`. El endpoint requiere una cabecera de confirmación y existe exclusivamente para esta demostración local.
 
 En la opción B, `curl.exe` nunca accede directamente a los contenedores internos. La única superficie publicada es Nginx en `127.0.0.1:5080` (HTTP) y `127.0.0.1:5443` (HTTPS); `Presentation.Api` ejecuta la estrategia registrada y devuelve salida sanitizada. No se utiliza `docker compose exec`.
+
+### 9.6 Evidencias Sanitizadas y Exportaciones (`MOD-13`) — Descarga y Verificación SHA-256
+
+> **Nota importante sobre `curl.exe`:** Usa **`-o evidence.json`** (con `-o` minúscula para indicar el nombre del archivo) o **`-OJ`** (para que `curl.exe` tome el nombre `.json` de la cabecera `Content-Disposition`). Si usas solo `-O` mayúscula sin `-J`, `curl` llamará al archivo `download` por ser la última palabra de la URL.
+
+#### Opción 1 — Automática en PowerShell (toma el `<ID>` más reciente, descarga `evidence.json` y verifica su `SHA-256`)
+
+```powershell
+# 1. Consultar la última evidencia registrada en PostgreSQL (o genera una si aún no hay)
+$evList = Invoke-RestMethod "http://127.0.0.1:5080/api/v1/evidence"
+if (-not $evList) {
+    curl.exe --% -s -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"secrets-management\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions | Out-Null
+    $evList = Invoke-RestMethod "http://127.0.0.1:5080/api/v1/evidence"
+}
+$ev = $evList[0]
+
+# 2. Descargar el JSON sanitizado como .\evidence.json y también en formato CSV con curl.exe
+curl.exe -s -o .\evidence.json "http://127.0.0.1:5080/api/v1/evidence/$($ev.id)/download"
+curl.exe -s -o .\evidence.csv  "http://127.0.0.1:5080/api/v1/evidence/$($ev.id)/download?format=csv"
+
+# 3. Verificar el hash SHA-256 con Get-FileHash y compararlo con el hash de PostgreSQL
+Get-FileHash .\evidence.json -Algorithm SHA256
+Write-Host "SHA-256 esperado en PostgreSQL: $($ev.artifactHashSha256.ToUpper())" -ForegroundColor Cyan
+```
+
+#### Opción 2 — Manual con `curl.exe` reemplazando `<ID>` (por ejemplo, copiando el ID desde `http://127.0.0.1:5080/evidence`)
+
+```powershell
+# Ver la lista de IDs disponibles y su artifactHashSha256:
+curl.exe http://127.0.0.1:5080/api/v1/evidence
+
+# Descargar guardándolo como evidence.json (con -o minúscula):
+curl.exe -o .\evidence.json "http://127.0.0.1:5080/api/v1/evidence/<ID>/download"
+
+# O descargar conservando el nombre oficial del servidor (ev-<escenario>-<modo>-<hash>.json) usando -OJ:
+curl.exe -OJ "http://127.0.0.1:5080/api/v1/evidence/<ID>/download"
+
+# Calcular el hash SHA-256 del archivo descargado:
+Get-FileHash .\evidence.json -Algorithm SHA256
+```
+
+#### Opción 3 — Exportar el paquete completo de evidencias offline (`artifacts/exports/`)
+
+```powershell
+./scripts/export-evidence.ps1
+```
