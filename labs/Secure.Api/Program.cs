@@ -10,12 +10,19 @@ if (args.Contains("--healthcheck", StringComparer.OrdinalIgnoreCase))
 }
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
 
 // Suppress Kestrel 'Server' header at the web host engine level
 builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
+builder.Services.AddHttpClient("CloudEmulator", client =>
+{
+    client.BaseAddress = new Uri(builder.Configuration["CloudEmulator:BaseUrl"] ?? "http://127.0.0.1:5103");
+    client.Timeout = TimeSpan.FromSeconds(3);
+});
 
 // Hardened FixedWindow Rate Limiter: 5 requests per 10 seconds, QueueLimit = 0 -> HTTP 429
 builder.Services.AddRateLimiter(options =>
@@ -122,15 +129,52 @@ app.MapGet("/demo/protected", (HttpContext httpContext) =>
     return Results.Ok(new { access = "Granted by Secure.Api (Strict JWT Validation)" });
 });
 
-// 6. Secret resolved via mounted Docker secret / ISecretProvider without exposing value
-app.MapGet("/demo/secret-status", () =>
-    Results.Ok(new
+// 6. Secret resolved from the isolated local Secret Manager emulator.
+// The secret value is consumed only by Secure.Api and is never returned to the presentation UI.
+app.MapGet("/demo/secret-status", async (
+    IHttpClientFactory httpClientFactory,
+    IConfiguration configuration,
+    CancellationToken ct) =>
+{
+    var client = httpClientFactory.CreateClient("CloudEmulator");
+    var identity = configuration["CloudEmulator:ServiceIdentity"]
+        ?? "SYNTHETIC_CLOUD_EMULATOR_IDENTITY_FOR_CLASSROOM_ONLY";
+
+    try
     {
-        source = "/run/secrets/stripe_key",
-        provider = "ISecretProvider",
-        isSecureProvider = true,
-        secretRedacted = true
-    }));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/v1/secrets/stripe-key/value");
+        request.Headers.TryAddWithoutValidation("X-Lab-Service-Identity", identity);
+        using var response = await client.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        var secretResponse = await response.Content.ReadFromJsonAsync<SecretValueResponse>(cancellationToken: ct);
+        var secretRetrieved = !string.IsNullOrWhiteSpace(secretResponse?.Value);
+
+        return Results.Ok(new
+        {
+            source = "CloudEmulator.Api/v1/secrets/stripe-key",
+            provider = "LocalSecretManagerEmulator",
+            version = secretResponse?.Version,
+            isSecureProvider = secretRetrieved,
+            secretRedacted = true,
+            secretValueReturnedToClient = false,
+            classification = "LOCAL_OFFLINE_EMULATOR"
+        });
+    }
+    catch (HttpRequestException)
+    {
+        var fallbackPath = "/run/secrets/stripe_key";
+        return Results.Ok(new
+        {
+            source = fallbackPath,
+            provider = "DockerSecretFallback",
+            version = (int?)null,
+            isSecureProvider = File.Exists(fallbackPath),
+            secretRedacted = true,
+            secretValueReturnedToClient = false,
+            classification = "FALLBACK_LOCAL_SECRET_FILE"
+        });
+    }
+});
 
 app.MapGet("/health/live", () => Results.Ok(new { status = "Healthy", plane = "DemoPlane-Secure" }));
 
@@ -140,3 +184,5 @@ namespace Secure.Api
 {
     public sealed class SecureApiMarker;
 }
+
+internal sealed record SecretValueResponse(string Name, int Version, string Value, string Classification);

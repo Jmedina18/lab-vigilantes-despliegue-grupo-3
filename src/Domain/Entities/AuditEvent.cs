@@ -72,7 +72,12 @@ public sealed class AuditEvent
 
         Id = id == Guid.Empty ? Guid.NewGuid() : id;
         SequenceNumber = sequenceNumber;
-        TimestampUtc = timestampUtc.ToUniversalTime();
+        // PostgreSQL timestamptz stores microseconds while DateTimeOffset uses 100 ns ticks.
+        // Normalize before hashing so the canonical payload is identical after persistence.
+        var utcTimestamp = timestampUtc.ToUniversalTime();
+        TimestampUtc = new DateTimeOffset(
+            utcTimestamp.Ticks - (utcTimestamp.Ticks % TimeSpan.TicksPerMicrosecond),
+            TimeSpan.Zero);
         CorrelationId = correlationId;
         SessionId = sessionId;
         ActorId = actorId.Trim();

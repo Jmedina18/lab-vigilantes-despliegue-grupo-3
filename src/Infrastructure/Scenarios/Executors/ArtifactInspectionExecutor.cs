@@ -22,7 +22,7 @@ public sealed class ArtifactInspectionExecutor : IDemoScenario
 
     public ScenarioCommand GetCommand(SecurityMode mode) =>
         new(
-            DisplayCommand: $"dotnet package list --vulnerable --include-transitive; Get-Content evidence/samples/dependency-check.json, evidence/samples/sbom.spdx.json (Mode={mode})",
+            DisplayCommand: LabCurlCommands.ExecuteScenario(Id, mode.ToString()),
             ScenarioId: Id,
             Mode: mode.ToString(),
             ExecutorType: nameof(ArtifactInspectionExecutor),

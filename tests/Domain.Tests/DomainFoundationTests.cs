@@ -110,6 +110,7 @@ public sealed class DomainFoundationTests
 
         Assert.True(event1.VerifyIntegrity(AuditEvent.GenesisHash));
         Assert.True(event2.VerifyIntegrity(event1.RecordHash));
+        Assert.Equal(0, event1.TimestampUtc.Ticks % TimeSpan.TicksPerMicrosecond);
 
         // Simulate tampering with stored record while keeping original RecordHash
         var tamperedEvent2 = new AuditEvent(

@@ -25,5 +25,9 @@ EXPOSE 8080
 ENV ASPNETCORE_URLS=http://+:8080
 
 COPY --from=build /app/publish .
+COPY compose.yaml VigilantesDelDespliegue.slnx ./
+COPY .github/workflows/ ./.github/workflows/
+COPY evidence/ ./evidence/
+COPY docs/openapi.yaml ./docs/openapi.yaml
 USER $APP_UID
 ENTRYPOINT ["dotnet", "Presentation.Api.dll"]

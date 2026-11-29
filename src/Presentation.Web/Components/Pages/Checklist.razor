@@ -23,20 +23,53 @@
     <PresentationGuide Module="@State.GetModule("MOD-10")" />
 
     <div class="soc-card">
-        <h2 class="soc-card-title">2. Controles y evidencia requerida</h2>
+        <h2 class="soc-card-title">2. Ejecutar la verificación reproducible</h2>
+        <p class="soc-theory-text">
+            Los controles no se marcan manualmente. El script ejecuta las diez pruebas, genera
+            <code>artifacts/checklist/latest.json</code> y esta pantalla aplica únicamente ese reporte.
+        </p>
+        <div class="soc-grid-2">
+            <div class="soc-callout">
+                <strong>Docker</strong>
+                <pre class="soc-command"><code>./scripts/verify-production-checklist.ps1 -Mode Docker</code></pre>
+                <span>Prueba solo el gateway publicado en 127.0.0.1:5080/5443.</span>
+            </div>
+            <div class="soc-callout">
+                <strong>Local</strong>
+                <pre class="soc-command"><code>./scripts/verify-production-checklist.ps1 -Mode Local</code></pre>
+                <span>Prueba los procesos locales 5100, 5101, 5102, 5103 y TLS 5443.</span>
+            </div>
+        </div>
+        <p>
+            <button type="button" class="soc-btn soc-btn-sec" disabled="@(_isApplying || State.IsAuditDegraded)" @onclick="ApplyVerification">
+                @(_isApplying ? "Aplicando reporte..." : "Aplicar reporte verificado")
+            </button>
+        </p>
+        @if (!string.IsNullOrWhiteSpace(_statusMessage))
+        {
+            <div class="soc-callout @(_hasError ? "callout-vuln" : "callout-secure")">@_statusMessage</div>
+        }
+    </div>
+
+    <div class="soc-card">
+        <h2 class="soc-card-title">3. Controles y evidencia requerida</h2>
         <div class="soc-checklist-list">
             @foreach (var item in State.GetChecklist())
             {
                 <label class="soc-checklist-row @(item.IsCompleted ? "row-completed" : "")">
                     <input type="checkbox"
                            checked="@item.IsCompleted"
-                           disabled="@State.IsAuditDegraded"
-                           @onchange="e => State.ToggleChecklistItem(item.Id, (bool)(e.Value ?? false))" />
+                           disabled />
                     <span class="soc-check-num">#@item.Id</span>
                     <div class="soc-check-content">
                         <strong>@item.Title</strong>
                         <span>Categoría: @item.Category @(item.VerifiedAtUtc is not null ? $"· Verificado por {item.VerifiedBy} ({item.VerifiedAtUtc:HH:mm:ss} UTC)" : "")</span>
                         <span class="soc-check-evidence"><strong>Evidencia esperada:</strong> @EvidenceFor(item.Id)</span>
+                        @if (State.LastChecklistVerificationReport?.Controls.FirstOrDefault(control => control.Id == item.Id) is { } result)
+                        {
+                            <span class="soc-check-evidence"><strong>Resultado:</strong> @(result.Passed ? "PASS" : "FAIL") · @result.Evidence</span>
+                            <code>@result.Command</code>
+                        }
                     </div>
                 </label>
             }
@@ -46,21 +79,48 @@
 
 @code {
     private int CompletedCount => State.GetChecklist().Count(c => c.IsCompleted);
+    private bool _isApplying;
+    private bool _hasError;
+    private string? _statusMessage;
 
     private static string EvidenceFor(int id) => id switch
     {
-        1 => "Respuesta RFC 9457 y Swagger UI = 404 en Production.",
-        2 => "Salida de docker compose config/ps sin base de datos publicada al host.",
-        3 => "Cabeceras observadas: nosniff, DENY y sin Server/X-Powered-By.",
-        4 => "Reporte NuGet Audit y Dependency-Check por debajo del umbral aprobado.",
-        5 => "SBOM SPDX y reporte Trivy de la imagen final.",
-        6 => "Secret scan limpio y consumo mediante /run/secrets/ISecretProvider.",
-        7 => "Prueba 401 para audience inválida y autorización por rol.",
-        8 => "Pruebas automatizadas, incluido HTTP 429 en la sexta solicitud.",
-        9 => "Workflow con SHA completo, permissions mínimos y security gate PASS.",
-        10 => "Integridad SHA-256, health ready, reset/rollback y smoke test.",
+        1 => "HTTP 500 seguro en RFC 9457, sin stack trace y con cabeceras endurecidas.",
+        2 => "Loopback en el borde, redes internal:true y PostgreSQL sin puerto publicado.",
+        3 => "Handshake HTTPS validado contra artifacts/tls/ca.crt.",
+        4 => "Swagger vulnerable = 200, seguro = 404 y contrato OpenAPI versionado.",
+        5 => "NuGet Audit ejecutado y fixture Dependency-Check identificado como sintético.",
+        6 => "SBOM SPDX 2.3 y reporte Trivy offline clasificado.",
+        7 => "Secret Manager entrega metadata a la UI y el valor solo a Secure.Api.",
+        8 => "Workflows con permisos mínimos/SHA completo y suite automatizada en verde.",
+        9 => "Backup lógico sanitizado con JSON y SHA-256 verificados.",
+        10 => "Cadena de auditoría íntegra, escenarios y evidencias disponibles.",
         _ => "Artefacto verificable asociado al control."
     };
+
+    private async Task ApplyVerification()
+    {
+        _isApplying = true;
+        _hasError = false;
+        _statusMessage = null;
+        try
+        {
+            var result = await State.ApplyChecklistVerificationAsync();
+            _statusMessage = result.ProductionReady
+                ? $"{result.PassedControls}/{result.TotalControls} controles confirmados en modo {result.Mode}. Production Ready."
+                : $"{result.PassedControls}/{result.TotalControls} controles aprobaron. Corrija los FAIL y repita la rutina.";
+            _hasError = !result.ProductionReady;
+        }
+        catch (Exception ex)
+        {
+            _hasError = true;
+            _statusMessage = ex.Message;
+        }
+        finally
+        {
+            _isApplying = false;
+        }
+    }
 
     protected override void OnInitialized()
     {

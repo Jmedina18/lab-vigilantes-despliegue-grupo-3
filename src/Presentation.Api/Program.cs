@@ -1,4 +1,6 @@
 using System.Text;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Application.Contracts;
 using Application.Services;
 using Demo.Contracts;
@@ -15,6 +17,11 @@ builder.Services.AddProblemDetails();
 builder.Services.AddSignalR();
 builder.Services.AddControlPlaneInfrastructure(builder.Configuration);
 builder.Services.AddSingleton<ISecurityEventBroadcaster, SignalRSecurityEventBroadcaster>();
+builder.Services.AddHttpClient("CloudEmulator", client =>
+{
+    client.BaseAddress = new Uri(builder.Configuration["CloudEmulator:BaseUrl"] ?? "http://127.0.0.1:5103");
+    client.Timeout = TimeSpan.FromSeconds(5);
+});
 
 var app = builder.Build();
 
@@ -109,6 +116,113 @@ app.MapGet("/health/ready", (AuditPipelineService auditPipeline) =>
     }
 
     return Results.Ok(new { status = "LAB READY", auditStore = "Healthy", databaseEngine = "PostgreSQL" });
+});
+
+// Offline cloud-services emulator: Secret Manager metadata and logical backups.
+// Only synthetic values are used; the Stripe secret value is never proxied to the browser.
+app.MapGet("/api/v1/cloud/secrets/stripe/metadata", async (
+    IHttpClientFactory httpClientFactory,
+    IConfiguration configuration,
+    CancellationToken ct) =>
+{
+    var client = httpClientFactory.CreateClient("CloudEmulator");
+    using var request = new HttpRequestMessage(HttpMethod.Get, "/v1/secrets/stripe-key/metadata");
+    request.Headers.TryAddWithoutValidation(
+        "X-Lab-Service-Identity",
+        configuration["CloudEmulator:ServiceIdentity"] ?? "SYNTHETIC_CLOUD_EMULATOR_IDENTITY_FOR_CLASSROOM_ONLY");
+    using var response = await client.SendAsync(request, ct);
+    var body = await response.Content.ReadAsStringAsync(ct);
+    return Results.Content(body, response.Content.Headers.ContentType?.ToString() ?? "application/json", statusCode: (int)response.StatusCode);
+});
+
+app.MapPost("/api/v1/cloud/secrets/stripe/rotate", async (
+    HttpContext httpContext,
+    IHttpClientFactory httpClientFactory,
+    IConfiguration configuration,
+    CancellationToken ct) =>
+{
+    if (IsViewerForbiddenForMutation(httpContext, out var forbidden))
+    {
+        return forbidden!;
+    }
+
+    var client = httpClientFactory.CreateClient("CloudEmulator");
+    using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/secrets/stripe-key/rotate");
+    request.Headers.TryAddWithoutValidation(
+        "X-Lab-Service-Identity",
+        configuration["CloudEmulator:ServiceIdentity"] ?? "SYNTHETIC_CLOUD_EMULATOR_IDENTITY_FOR_CLASSROOM_ONLY");
+    using var response = await client.SendAsync(request, ct);
+    var body = await response.Content.ReadAsStringAsync(ct);
+    return Results.Content(body, response.Content.Headers.ContentType?.ToString() ?? "application/json", statusCode: (int)response.StatusCode);
+});
+
+app.MapPost("/api/v1/cloud/backups", async (
+    HttpContext httpContext,
+    AuditPipelineService auditPipeline,
+    IHttpClientFactory httpClientFactory,
+    IConfiguration configuration,
+    CancellationToken ct) =>
+{
+    if (IsViewerForbiddenForMutation(httpContext, out var forbidden))
+    {
+        return forbidden!;
+    }
+
+    auditPipeline.EnsureAuditAvailableOrFailClosed();
+    var snapshot = new
+    {
+        schemaVersion = "1.0",
+        createdAtUtc = DateTimeOffset.UtcNow,
+        classification = "SANITIZED_LOGICAL_CONTROL_PLANE_BACKUP",
+        auditEvents = await auditPipeline.QueryEventsAsync(cancellationToken: ct),
+        alerts = await auditPipeline.GetAlertsAsync(cancellationToken: ct),
+        evidences = await auditPipeline.GetEvidencesAsync(ct),
+        checklist = await auditPipeline.GetChecklistAsync(ct),
+        integrity = await auditPipeline.VerifyIntegrityAndAlertOnTamperingAsync(cancellationToken: ct)
+    };
+
+    var client = httpClientFactory.CreateClient("CloudEmulator");
+    using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/backups")
+    {
+        Content = JsonContent.Create(snapshot)
+    };
+    request.Headers.TryAddWithoutValidation(
+        "X-Lab-Service-Identity",
+        configuration["CloudEmulator:ServiceIdentity"] ?? "SYNTHETIC_CLOUD_EMULATOR_IDENTITY_FOR_CLASSROOM_ONLY");
+    using var response = await client.SendAsync(request, ct);
+    var body = await response.Content.ReadAsStringAsync(ct);
+    return Results.Content(body, response.Content.Headers.ContentType?.ToString() ?? "application/json", statusCode: (int)response.StatusCode);
+});
+
+app.MapGet("/api/v1/cloud/backups", async (
+    IHttpClientFactory httpClientFactory,
+    IConfiguration configuration,
+    CancellationToken ct) =>
+{
+    var client = httpClientFactory.CreateClient("CloudEmulator");
+    using var request = new HttpRequestMessage(HttpMethod.Get, "/v1/backups");
+    request.Headers.TryAddWithoutValidation(
+        "X-Lab-Service-Identity",
+        configuration["CloudEmulator:ServiceIdentity"] ?? "SYNTHETIC_CLOUD_EMULATOR_IDENTITY_FOR_CLASSROOM_ONLY");
+    using var response = await client.SendAsync(request, ct);
+    var body = await response.Content.ReadAsStringAsync(ct);
+    return Results.Content(body, response.Content.Headers.ContentType?.ToString() ?? "application/json", statusCode: (int)response.StatusCode);
+});
+
+app.MapPost("/api/v1/cloud/backups/{id}/verify", async (
+    string id,
+    IHttpClientFactory httpClientFactory,
+    IConfiguration configuration,
+    CancellationToken ct) =>
+{
+    var client = httpClientFactory.CreateClient("CloudEmulator");
+    using var request = new HttpRequestMessage(HttpMethod.Post, $"/v1/backups/{Uri.EscapeDataString(id)}/verify");
+    request.Headers.TryAddWithoutValidation(
+        "X-Lab-Service-Identity",
+        configuration["CloudEmulator:ServiceIdentity"] ?? "SYNTHETIC_CLOUD_EMULATOR_IDENTITY_FOR_CLASSROOM_ONLY");
+    using var response = await client.SendAsync(request, ct);
+    var body = await response.Content.ReadAsStringAsync(ct);
+    return Results.Content(body, response.Content.Headers.ContentType?.ToString() ?? "application/json", statusCode: (int)response.StatusCode);
 });
 
 // Presentation Modules (MOD-00 to MOD-13)
@@ -225,6 +339,110 @@ app.MapGet("/api/v1/checklist", async (AuditPipelineService auditPipeline, Cance
 {
     var items = await auditPipeline.GetChecklistAsync(ct);
     return Results.Ok(items);
+});
+
+static async Task<ChecklistVerificationReportDto?> ReadChecklistVerificationReportAsync(
+    IConfiguration configuration,
+    CancellationToken ct)
+{
+    var configuredPath = configuration["ChecklistVerification:ReportPath"]
+        ?? "artifacts/checklist/latest.json";
+    var reportPath = Path.GetFullPath(configuredPath);
+    if (!File.Exists(reportPath))
+    {
+        return null;
+    }
+
+    await using var stream = File.OpenRead(reportPath);
+    return await JsonSerializer.DeserializeAsync<ChecklistVerificationReportDto>(
+        stream,
+        new JsonSerializerOptions(JsonSerializerDefaults.Web),
+        ct);
+}
+
+static bool IsValidChecklistVerificationReport(ChecklistVerificationReportDto report) =>
+    report.SchemaVersion == "1.0" &&
+    report.Controls.Count == 10 &&
+    report.Controls.Select(control => control.Id).Order().SequenceEqual(Enumerable.Range(1, 10)) &&
+    report.Controls.Select(control => control.Id).Distinct().Count() == 10 &&
+    report.AllPassed == report.Controls.All(control => control.Passed);
+
+app.MapGet("/api/v1/checklist/verification-report", async (
+    IConfiguration configuration,
+    CancellationToken ct) =>
+{
+    var report = await ReadChecklistVerificationReportAsync(configuration, ct);
+    return report is null
+        ? Results.Problem(
+            title: "No existe un reporte de verificación.",
+            detail: "Ejecute scripts/verify-production-checklist.ps1 y vuelva a consultar.",
+            statusCode: StatusCodes.Status404NotFound,
+            type: "https://demo.local/problems/checklist-report-not-found")
+        : IsValidChecklistVerificationReport(report)
+            ? Results.Ok(report)
+            : Results.Problem(
+                title: "El reporte de verificación no es válido.",
+                detail: "Se requieren exactamente los controles 1..10, sin duplicados y con resultado consistente.",
+                statusCode: StatusCodes.Status422UnprocessableEntity,
+                type: "https://demo.local/problems/checklist-report-invalid");
+});
+
+app.MapPost("/api/v1/checklist/apply-verification", async (
+    HttpContext httpContext,
+    IConfiguration configuration,
+    AuditPipelineService auditPipeline,
+    CancellationToken ct) =>
+{
+    if (IsViewerForbiddenForMutation(httpContext, out var forbidden))
+    {
+        return forbidden!;
+    }
+
+    var report = await ReadChecklistVerificationReportAsync(configuration, ct);
+    if (report is null)
+    {
+        return Results.Problem(
+            title: "No existe un reporte de verificación.",
+            detail: "Ejecute scripts/verify-production-checklist.ps1 antes de aplicar el checklist.",
+            statusCode: StatusCodes.Status404NotFound,
+            type: "https://demo.local/problems/checklist-report-not-found");
+    }
+
+    if (!IsValidChecklistVerificationReport(report))
+    {
+        return Results.Problem(
+            title: "El reporte de verificación no es válido.",
+            detail: "Se requieren exactamente los controles 1..10, sin duplicados y con resultado consistente.",
+            statusCode: StatusCodes.Status422UnprocessableEntity,
+            type: "https://demo.local/problems/checklist-report-invalid");
+    }
+
+    try
+    {
+        foreach (var control in report.Controls.OrderBy(control => control.Id))
+        {
+            await auditPipeline.UpdateChecklistItemAsync(
+                control.Id,
+                control.Passed,
+                $"verificador-{report.Mode.ToLowerInvariant()}",
+                Guid.Empty,
+                GetCorrelationId(httpContext),
+                ct);
+        }
+
+        var checklist = await auditPipeline.GetChecklistAsync(ct);
+        return Results.Ok(new ChecklistVerificationApplyResponseDto(
+            report.Mode,
+            report.Controls.Count(control => control.Passed),
+            report.Controls.Count,
+            report.AllPassed,
+            DateTimeOffset.UtcNow,
+            checklist));
+    }
+    catch (AuditSubsystemDegradedException ex)
+    {
+        return CreateFailClosedProblem(httpContext, ex);
+    }
 });
 
 app.MapPut("/api/v1/checklist/{id:int}", async (

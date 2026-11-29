@@ -198,11 +198,11 @@ public static class PresentationCurriculumCatalog
             OwaspCategory: "Secret Management & Zero Hardcoded Credentials",
             ScenarioId: "secrets-management",
             AssociatedRuleId: SecurityRuleIds.SecretDetectedInConfiguration,
-            TheorySummary: "Las claves secretas (como Stripe) jamás deben almacenarse en appsettings.json, código fuente, commits, capturas o logs. Este laboratorio utiliza exclusivamente el valor ficticio 'sk_test_FAKE_FOR_CLASSROOM_ONLY' y demuestra su provisión mediante Docker Compose secrets (/run/secrets/stripe_key) e ISecretProvider.",
+            TheorySummary: "Las claves secretas (como Stripe) jamás deben almacenarse en appsettings.json, código fuente, commits, capturas o logs. Este laboratorio utiliza exclusivamente una clave ficticia y demuestra un Secret Manager offline con identidad de servicio, versiones, rotación y auditoría de acceso; el navegador solo recibe metadata.",
             VulnerableConfigurationSnippet: "// appsettings.json (MAL - Versionado en repositorio)\n{\n  \"StripeSecret\": \"sk_test_FAKE_FOR_CLASSROOM_ONLY\"\n}",
-            SecureConfigurationSnippet: "// Docker Compose secret montado en /run/secrets/stripe_key\n// Consumido mediante ISecretProvider -> PaymentService\n// Redactado automáticamente en logs como sk_test_[REDACTED_SECRET]",
+            SecureConfigurationSnippet: "// Secure.Api se autentica ante CloudEmulator.Api\nGET /v1/secrets/stripe-key/value\nX-Lab-Service-Identity: [IDENTIDAD SINTÉTICA]\n\n// La respuesta se usa solo dentro del proceso.\n// El frontend recibe version + valueExposed=false.",
             ExpectedVulnerableOutcome: "Patrón detectado en configuración → Alerta Crítica SEC-SECRET-001 (solo registra hash SHA-256 del artefacto)",
-            ExpectedSecureOutcome: "Secreto provisto por /run/secrets/stripe_key + ISecretProvider con cero secretos en configuración o logs",
+            ExpectedSecureOutcome: "Secreto provisto en runtime por el Secret Manager local; valor ausente de frontend, configuración y logs",
             KeyTakeaway: "Separar secretos del código, preferir claves restringidas o credenciales efímeras OIDC y prohibir secretos en tickets, logs o soporte.",
             CaseStudy: new(
                 "Cloudflare / Salesloft Drift",
@@ -331,16 +331,16 @@ public static class PresentationCurriculumCatalog
 
     private static readonly IReadOnlyList<(int Id, string Title, string Category)> DefaultChecklistDefinitions =
     [
-        (1, "Confirmar configuración de producción: DEBUG/desarrollo deshabilitado, errores sanitizados (RFC 9457) y Swagger UI restringido según política.", "Hardening & OpenAPI"),
-        (2, "Reducir superficie de ataque: publicar únicamente puertos y servicios requeridos (127.0.0.1:8080) y aislar redes internas.", "Redes & Docker"),
-        (3, "Validar cabeceras HTTP de seguridad, TLS y supresión de cabeceras divulgativas del servidor/reverse proxy.", "Hardening HTTP"),
-        (4, "Ejecutar NuGet Audit (dotnet package list --vulnerable --include-transitive) y OWASP Dependency-Check resolviendo vulnerabilidades sobre el umbral.", "Dependencias (A06)"),
-        (5, "Generar inventario SBOM (SPDX) y analizar la imagen final del contenedor con Trivy.", "Contenedores & SBOM"),
-        (6, "Confirmar que ningún secreto real esté en repositorio, artefactos, imágenes, logs o configuración versionada (/run/secrets + ISecretProvider).", "Secretos"),
-        (7, "Aplicar autenticación/autorización, mínimo privilegio y validar completamente tokens JWT Bearer (firma, issuer, audience y expiración).", "Autenticación & RBAC"),
-        (8, "Ejecutar pruebas automatizadas de rate limiting (HTTP 429), seguridad, arquitectura, integración y regresión.", "Rate Limiting & QA"),
-        (9, "Verificar pipeline CI/CD: acciones de terceros fijadas por commit SHA completo, permisos mínimos en GITHUB_TOKEN y security gates activos.", "CI/CD Supply Chain"),
-        (10, "Verificar observabilidad en PostgreSQL (cadena SHA-256), comportamiento fail-closed, procedimiento de reset/rollback y smoke test posterior al despliegue.", "Observabilidad (A09)")
+        (1, "Comprobar errores RFC 9457 sanitizados, cabeceras de seguridad y ausencia de stack traces en el entorno seguro.", "Hardening HTTP"),
+        (2, "Confirmar que todos los servicios del laboratorio están vinculados a loopback o redes internal:true y que PostgreSQL no publica 5432 al host.", "Puertos & Redes"),
+        (3, "Validar HTTPS con Nginx/Kestrel, certificado de servidor y cadena firmada por la CA local del laboratorio.", "TLS"),
+        (4, "Comprobar que Swagger UI responde 404 en el entorno seguro de Production y que el contrato OpenAPI permanece versionado.", "OpenAPI"),
+        (5, "Ejecutar NuGet Audit y validar el reporte offline de OWASP Dependency-Check, indicando explícitamente que el hallazgo vulnerable es sintético.", "Dependencias (A06)"),
+        (6, "Verificar el SBOM SPDX y el reporte offline de Trivy con clasificación, versión de herramienta y resultado reproducible.", "SBOM & Contenedores"),
+        (7, "Confirmar que Secure.Api consume la clave ficticia desde el emulador local de Secret Manager sin exponer su valor en frontend, configuración o logs.", "Secret Manager & Stripe"),
+        (8, "Verificar CI/CD con permisos mínimos, acciones fijadas por SHA completo y suite automatizada en verde.", "CI/CD Supply Chain"),
+        (9, "Crear un respaldo lógico sanitizado en el servicio remoto simulado y verificar su existencia, JSON y hash SHA-256.", "Backup & Recuperación"),
+        (10, "Confirmar integridad de auditoría SHA-256, salud de escenarios y disponibilidad de evidencias antes del despliegue.", "Auditoría & Smoke Test")
     ];
 
     public static IReadOnlyList<PresentationModuleDto> GetAllModules() => Modules;

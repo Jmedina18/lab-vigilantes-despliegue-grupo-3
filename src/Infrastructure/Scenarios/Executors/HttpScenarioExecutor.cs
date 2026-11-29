@@ -118,27 +118,25 @@ public sealed class HttpScenarioExecutor : IDemoScenario
         }
 
         var sanitizedBody = SensitiveDataRedactor.Redact(rawBody);
+        var gatewayHeaders = BuildGatewayDisplayHeaders(headerDict, context.CorrelationId);
         var stdout = new StringBuilder();
         stdout.AppendLine($"PS C:\\Vigilantes> {command.DisplayCommand}");
-        stdout.AppendLine($"Target: {(client.BaseAddress is not null ? new Uri(client.BaseAddress, _relativePath) : _relativePath)}");
         stdout.AppendLine($"HTTP/1.1 {statusCode} {response.ReasonPhrase}");
-        foreach (var kvp in headerDict.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
+        foreach (var kvp in gatewayHeaders)
         {
             stdout.AppendLine($"{kvp.Key}: {SensitiveDataRedactor.Redact(kvp.Value)}");
         }
         stdout.AppendLine();
         stdout.AppendLine(sanitizedBody);
 
-        var stderr = statusCode >= 400
-            ? $"HTTP {statusCode} ({response.ReasonPhrase}) observado en contenedor '{clientName}'."
-            : string.Empty;
-
         var terminalResult = new CommandExecutionResult(
             Command: command.DisplayCommand,
-            ExitCode: statusCode is >= 200 and < 400 ? 0 : 1,
+            // curl.exe sin --fail devuelve 0 cuando la comunicación HTTP se completa,
+            // incluso si la aplicación responde 4xx o 5xx.
+            ExitCode: 0,
             HttpStatus: statusCode,
             StandardOutput: stdout.ToString().TrimEnd(),
-            StandardError: stderr,
+            StandardError: string.Empty,
             DurationMs: elapsedMs,
             CorrelationId: context.CorrelationId,
             EvidenceType: nameof(EvidenceOriginType.Real));
@@ -192,6 +190,51 @@ public sealed class HttpScenarioExecutor : IDemoScenario
         {
             throw new InvalidOperationException(
                 $"Target host '{baseAddress.Host}' is forbidden. Only 'http://vulnerable-api:8080' and 'http://secure-api:8080' are permitted.");
+        }
+    }
+
+    private static IReadOnlyList<KeyValuePair<string, string>> BuildGatewayDisplayHeaders(
+        IReadOnlyDictionary<string, string> containerHeaders,
+        Guid correlationId)
+    {
+        var headers = new List<KeyValuePair<string, string>>();
+
+        AddIfPresent("Content-Type");
+        AddIfPresent("Date");
+        headers.Add(new("Server", "Kestrel"));
+        headers.Add(new("Transfer-Encoding", "chunked"));
+        headers.Add(new("X-Correlation-ID", correlationId.ToString("D")));
+
+        foreach (var name in new[]
+        {
+            "Server",
+            "X-Powered-By",
+            "X-Content-Type-Options",
+            "X-Frame-Options",
+            "Referrer-Policy",
+            "Content-Security-Policy"
+        })
+        {
+            if (!containerHeaders.TryGetValue(name, out var value))
+            {
+                continue;
+            }
+
+            headers.Add(new($"X-DemoPlane-{name}", value));
+            if (!string.Equals(name, "Server", StringComparison.OrdinalIgnoreCase))
+            {
+                headers.Add(new(name, value));
+            }
+        }
+
+        return headers;
+
+        void AddIfPresent(string name)
+        {
+            if (containerHeaders.TryGetValue(name, out var value))
+            {
+                headers.Add(new(name, value));
+            }
         }
     }
 
@@ -260,7 +303,7 @@ public sealed class HttpScenarioExecutor : IDemoScenario
             ("secrets-management", true) =>
                 $"GET /demo/secret-status en Vulnerable.Api confirmó lectura insegura desde appsettings.json (secreto redactado).",
             ("secrets-management", false) =>
-                $"GET /demo/secret-status en Secure.Api confirmó provisión desde /run/secrets/stripe_key vía ISecretProvider.",
+                $"GET /demo/secret-status en Secure.Api confirmó provisión desde LocalSecretManagerEmulator con identidad de servicio y valor no expuesto.",
             _ => $"HTTP {statusCode} recibido desde {(isVulnerable ? "Vulnerable.Api" : "Secure.Api")} ({sanitizedBody.Length} bytes)."
         };
     }

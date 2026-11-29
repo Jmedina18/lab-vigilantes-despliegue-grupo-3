@@ -24,7 +24,7 @@ public sealed class AuditIntegrityExecutor : IDemoScenario
 
     public ScenarioCommand GetCommand(SecurityMode mode) =>
         new(
-            DisplayCommand: $"Invoke-RestMethod -Uri \"http://presentation-api:8080/api/v1/audit/integrity\" -Method GET (Mode={mode})",
+            DisplayCommand: LabCurlCommands.ExecuteScenario(Id, mode.ToString()),
             ScenarioId: Id,
             Mode: mode.ToString(),
             ExecutorType: nameof(AuditIntegrityExecutor),

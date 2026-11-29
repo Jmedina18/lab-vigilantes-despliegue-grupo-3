@@ -38,16 +38,8 @@ public sealed class ConfigurationAnalysisExecutor : IDemoScenario
 
     public ScenarioCommand GetCommand(SecurityMode mode)
     {
-        var cmd = _target switch
-        {
-            ConfigurationTarget.DockerComposePorts =>
-                $"Inspect-DockerComposeTopology -File \"compose.yaml\" -Profile \"{mode}\"",
-            _ =>
-                $"Inspect-GitHubWorkflowSecurity -Path \".github/workflows/*.yml\" -Profile \"{mode}\""
-        };
-
         return new ScenarioCommand(
-            DisplayCommand: cmd,
+            DisplayCommand: LabCurlCommands.ExecuteScenario(Id, mode.ToString()),
             ScenarioId: Id,
             Mode: mode.ToString(),
             ExecutorType: nameof(ConfigurationAnalysisExecutor),

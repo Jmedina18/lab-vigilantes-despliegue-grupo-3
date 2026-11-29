@@ -40,7 +40,7 @@ public sealed class SystemValidationEndToEndTests
         var state = new PresentationStateService(new StubControlPlaneHttpClientFactory());
 
         var modules = state.GetModules();
-        Assert.Equal(14, modules.Count);
+        Assert.Equal(15, modules.Count);
         foreach (var mod in modules)
         {
             state.SetActiveModule(mod.Code);

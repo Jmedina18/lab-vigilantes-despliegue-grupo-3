@@ -1,0 +1,48 @@
+@page "/"
+@rendermode InteractiveServer
+@inject PresentationStateService State
+
+<PageTitle>Grupo 3 — Vigilantes del Despliegue</PageTitle>
+
+<div class="soc-cover">
+    <div class="soc-cover-accent"></div>
+
+    <header class="soc-cover-header">
+        <span class="soc-cover-kicker">EQUIPO 3 · DEVOPS / CONFIGURACIÓN</span>
+        <h1>Los Vigilantes del Despliegue</h1>
+        <p>Auditoría DevSecOps y configuración segura para un ecommerce con Stripe</p>
+    </header>
+
+    <section class="soc-cover-team" aria-label="Integrantes del Equipo 3">
+        <h2>Integrantes</h2>
+        <div class="soc-cover-members">
+            <article>
+                <strong>David Isaí Guifarro Chirinos</strong>
+                <span>12653102</span>
+            </article>
+            <article>
+                <strong>Javier Isaí Medina Almendares</strong>
+                <span>12653131</span>
+            </article>
+            <article>
+                <strong>Eduardo Ordóñez Marrder</strong>
+                <span>12653097</span>
+            </article>
+        </div>
+    </section>
+
+    <footer class="soc-cover-footer">
+        <div>
+            <span>CATEDRÁTICO</span>
+            <strong>Ing. Kevin Eduardo Funez</strong>
+        </div>
+        <div class="soc-cover-date">
+            <strong>Tegucigalpa, Honduras</strong>
+            <span>Lunes 30 de noviembre de 2026</span>
+        </div>
+    </footer>
+</div>
+
+@code {
+    protected override void OnInitialized() => State.SetActiveModule("GRUPO-3");
+}

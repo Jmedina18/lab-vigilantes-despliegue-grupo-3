@@ -19,9 +19,13 @@
         {
             <SecurityBadge Code="SEC-LOG-001" Label="AUDIT DEGRADED (FAIL-CLOSED)" Variant="critical" />
         }
+        else if (State.IsControlPlaneConnected)
+        {
+            <SecurityBadge Code="● LAB READY" Label="CONTROL API &amp; POSTGRESQL OK" Variant="secure" />
+        }
         else
         {
-            <SecurityBadge Code="● LAB READY" Label="POSTGRESQL &amp; SIGNALR OK" Variant="secure" />
+            <SecurityBadge Code="SIN CONEXIÓN" Label="VERIFICANDO CONTROL API" Variant="warning" />
         }
 
         <SecurityBadge Code="@State.ActiveModuleCode" Label="@($"Checklist: {CompletedChecklist}/10")" Variant="info" />

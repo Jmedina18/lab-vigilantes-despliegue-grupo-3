@@ -24,9 +24,8 @@ public sealed class BurstHttpScenarioExecutor : IDemoScenario
 
     public ScenarioCommand GetCommand(SecurityMode mode)
     {
-        var host = mode == SecurityMode.Vulnerable ? "http://vulnerable-api:8080" : "http://secure-api:8080";
         return new ScenarioCommand(
-            DisplayCommand: $"1..{_burstCount} | ForEach-Object {{ Invoke-WebRequest -Uri \"{host}/demo/rate-limit\" -Method GET }}",
+            DisplayCommand: LabCurlCommands.ExecuteScenario(Id, mode.ToString()),
             ScenarioId: Id,
             Mode: mode.ToString(),
             ExecutorType: nameof(BurstHttpScenarioExecutor),
@@ -48,6 +47,9 @@ public sealed class BurstHttpScenarioExecutor : IDemoScenario
         var statuses = new List<int>(_burstCount);
         var stdout = new StringBuilder();
         stdout.AppendLine($"PS C:\\Vigilantes> {command.DisplayCommand}");
+        stdout.AppendLine($"Control Plane: 1 POST recibido; iniciando {_burstCount} GET HTTP reales contra {client.BaseAddress}demo/rate-limit.");
+        stdout.AppendLine("La salida siguiente se construye con las respuestas recibidas; no es una respuesta predefinida.");
+        stdout.AppendLine();
 
         string lastBody = string.Empty;
         for (var i = 1; i <= _burstCount; i++)

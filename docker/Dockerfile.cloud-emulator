@@ -1,0 +1,20 @@
+# syntax=docker/dockerfile:1
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+
+COPY global.json Directory.Build.props Directory.Packages.props ./
+COPY labs/CloudEmulator.Api/CloudEmulator.Api.csproj labs/CloudEmulator.Api/
+RUN dotnet restore labs/CloudEmulator.Api/CloudEmulator.Api.csproj
+
+COPY labs/CloudEmulator.Api/ labs/CloudEmulator.Api/
+RUN dotnet publish labs/CloudEmulator.Api/CloudEmulator.Api.csproj -c Release -o /app/publish /p:UseAppHost=false
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+WORKDIR /app
+EXPOSE 8080
+ENV ASPNETCORE_URLS=http://+:8080
+
+COPY --from=build /app/publish .
+RUN mkdir -p /app/data/backups && chown -R $APP_UID:$APP_UID /app/data
+USER $APP_UID
+ENTRYPOINT ["dotnet", "CloudEmulator.Api.dll"]

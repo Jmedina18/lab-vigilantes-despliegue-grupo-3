@@ -15,6 +15,18 @@ public static class SecurityRuleIds
     public const string AuditIntegrityOrWriterDegraded = "SEC-LOG-001";
 }
 
+public static class LabCurlCommands
+{
+    private const string GatewayBaseUrl = "http://127.0.0.1:5080";
+    private const string PresentationSessionId = "11111111-1111-1111-1111-111111111111";
+
+    public static string ExecuteScenario(string scenarioId, string mode) =>
+        $"curl.exe --% -i -H \"Content-Type: application/json\" --data-raw \"{{\\\"scenarioId\\\":\\\"{scenarioId}\\\",\\\"mode\\\":\\\"{mode}\\\",\\\"presentationSessionId\\\":\\\"{PresentationSessionId}\\\"}}\" {GatewayBaseUrl}/api/v1/executions";
+
+    public static string InspectDemoPlane(string target, string relativePath) =>
+        $"curl.exe -i {GatewayBaseUrl}/demo-plane/{target}/{relativePath.TrimStart('/')}";
+}
+
 public enum EvidenceOriginType
 {
     Real = 0,
@@ -182,6 +194,28 @@ public sealed record ChecklistItemDto(
 public sealed record UpdateChecklistItemRequestDto(
     bool IsCompleted,
     string? ActorId = "presenter");
+
+public sealed record ChecklistVerificationControlDto(
+    int Id,
+    string Title,
+    bool Passed,
+    string Evidence,
+    string Command);
+
+public sealed record ChecklistVerificationReportDto(
+    string SchemaVersion,
+    string Mode,
+    DateTimeOffset GeneratedAtUtc,
+    bool AllPassed,
+    IReadOnlyList<ChecklistVerificationControlDto> Controls);
+
+public sealed record ChecklistVerificationApplyResponseDto(
+    string Mode,
+    int PassedControls,
+    int TotalControls,
+    bool ProductionReady,
+    DateTimeOffset AppliedAtUtc,
+    IReadOnlyList<ChecklistItemDto> Checklist);
 
 public sealed record ResetLabRequestDto(
     string? ScenarioId = null,

@@ -16,8 +16,9 @@ public sealed class PresentationStateService
     public Guid SessionId { get; private set; } = Guid.NewGuid();
     public bool IsProjectorMode { get; private set; }
     public bool IsAuditDegraded { get; private set; }
-    public bool IsSignalRConnected { get; private set; } = true;
-    public string ActiveModuleCode { get; private set; } = "MOD-00";
+    public bool IsControlPlaneConnected { get; private set; }
+    public string ActiveModuleCode { get; private set; } = "GRUPO-3";
+    public ChecklistVerificationReportDto? LastChecklistVerificationReport { get; private set; }
 
     public event Action? OnStateChanged;
 
@@ -198,9 +199,11 @@ public sealed class PresentationStateService
                 _cachedChecklist.Clear();
                 _cachedChecklist.AddRange(checklist);
             }
+            IsControlPlaneConnected = true;
         }
         catch
         {
+            IsControlPlaneConnected = false;
             // Keep existing cached state if refresh fails transiently
         }
     }
@@ -243,6 +246,40 @@ public sealed class PresentationStateService
             await RefreshFromControlApiAsync();
             NotifyStateChanged();
         });
+    }
+
+    public async Task<ChecklistVerificationApplyResponseDto> ApplyChecklistVerificationAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (IsAuditDegraded)
+        {
+            throw new InvalidOperationException("No se puede aplicar el reporte mientras la auditoría está degradada.");
+        }
+
+        var client = _httpClientFactory.CreateClient("ControlPlaneApi");
+        LastChecklistVerificationReport = await client.GetFromJsonAsync<ChecklistVerificationReportDto>(
+            "/api/v1/checklist/verification-report",
+            cancellationToken);
+
+        using var response = await client.PostAsync(
+            "/api/v1/checklist/apply-verification",
+            content: null,
+            cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            throw new InvalidOperationException(
+                $"No fue posible aplicar el reporte: HTTP {(int)response.StatusCode}. {body}");
+        }
+
+        var result = await response.Content.ReadFromJsonAsync<ChecklistVerificationApplyResponseDto>(
+            cancellationToken: cancellationToken)
+            ?? throw new InvalidOperationException("La API devolvió una respuesta vacía al aplicar el reporte.");
+
+        _cachedChecklist.Clear();
+        _cachedChecklist.AddRange(result.Checklist);
+        NotifyStateChanged();
+        return result;
     }
 
     public AuditIntegrityReportDto VerifyLocalChainIntegrity()
@@ -301,22 +338,22 @@ public sealed class PresentationStateService
         _cachedChecklist.Clear();
         string[] titles =
         [
-            "Confirmar configuración de producción: DEBUG/desarrollo deshabilitado, errores sanitizados (RFC 9457) y Swagger UI restringido según política.",
-            "Reducir superficie de ataque: publicar únicamente puertos y servicios requeridos (127.0.0.1:8080) y aislar redes internas.",
-            "Validar cabeceras HTTP de seguridad, TLS y supresión de cabeceras divulgativas del servidor/reverse proxy.",
-            "Ejecutar NuGet Audit (dotnet package list --vulnerable --include-transitive) y OWASP Dependency-Check resolviendo vulnerabilidades sobre el umbral.",
-            "Generar inventario SBOM (SPDX) y analizar la imagen final del contenedor con Trivy.",
-            "Confirmar que ningún secreto real esté en repositorio, artefactos, imágenes, logs o configuración versionada (/run/secrets + ISecretProvider).",
-            "Aplicar autenticación/autorización, mínimo privilegio y validar completamente tokens JWT Bearer (firma, issuer, audience y expiración).",
-            "Ejecutar pruebas automatizadas de rate limiting (HTTP 429), seguridad, arquitectura, integración y regresión.",
-            "Verificar pipeline CI/CD: acciones de terceros fijadas por commit SHA completo, permisos mínimos en GITHUB_TOKEN y security gates activos.",
-            "Verificar observabilidad en PostgreSQL (cadena SHA-256), comportamiento fail-closed, procedimiento de reset/rollback y smoke test posterior al despliegue."
+            "Comprobar errores RFC 9457 sanitizados, cabeceras de seguridad y ausencia de stack traces en el entorno seguro.",
+            "Confirmar que todos los servicios están vinculados a loopback o redes internal:true y que PostgreSQL no publica 5432 al host.",
+            "Validar HTTPS con Nginx/Kestrel, certificado de servidor y cadena firmada por la CA local del laboratorio.",
+            "Comprobar Swagger UI = 404 en el entorno seguro de Production y conservar el contrato OpenAPI versionado.",
+            "Ejecutar NuGet Audit y validar el reporte offline de OWASP Dependency-Check, etiquetando el hallazgo vulnerable como sintético.",
+            "Verificar el SBOM SPDX y el reporte offline de Trivy con clasificación y resultado reproducible.",
+            "Confirmar que Secure.Api consume la clave ficticia desde el emulador local de Secret Manager sin exponer su valor.",
+            "Verificar CI/CD con permisos mínimos, acciones fijadas por SHA completo y suite automatizada en verde.",
+            "Crear un respaldo lógico sanitizado en el servicio remoto simulado y verificar su JSON y hash SHA-256.",
+            "Confirmar integridad de auditoría SHA-256, salud de escenarios y disponibilidad de evidencias."
         ];
 
         string[] categories =
         [
-            "Hardening & OpenAPI", "Redes & Docker", "Hardening HTTP", "Dependencias (A06)", "Contenedores & SBOM",
-            "Secretos", "Autenticación & RBAC", "Rate Limiting & QA", "CI/CD Supply Chain", "Observabilidad (A09)"
+            "Hardening HTTP", "Puertos & Redes", "TLS", "OpenAPI", "Dependencias (A06)",
+            "SBOM & Contenedores", "Secret Manager & Stripe", "CI/CD Supply Chain", "Backup & Recuperación", "Auditoría & Smoke Test"
         ];
 
         for (var i = 0; i < 10; i++)
@@ -329,10 +366,16 @@ public sealed class PresentationStateService
 
     private static IReadOnlyList<PresentationModuleDto> CreateStaticModules() =>
     [
+        new("COVER", "GRUPO-3", "Presentación del Equipo", "/", "Vigilantes del Despliegue", null, null,
+            "Portada académica del Equipo 3.", "", "", "", "",
+            "Auditoría DevSecOps y configuración segura para un ecommerce integrado con Stripe.",
+            new("Presentación del Equipo 3", "2026", "", "", "", "", ""),
+            "", "", "Conceptual", ""),
+
         new("MOD-00", "MOD-00", "Introducción y Frontera DevSecOps", "/introduction", "OWASP A05 · A06 · A09", null, null,
-            "Una mala decisión de despliegue cambia la superficie de ataque. Este simulador convierte la exposición académica en un Centro de Operaciones de Seguridad (SOC) completamente aislado y auditable. La interfaz presenta comandos tipo PowerShell, pero jamás abre una shell ni ejecuta texto libre: envía únicamente ScenarioId + Mode al ScenarioOrchestrator.",
+            "La empresa nos contrata para auditar una tienda en línea compuesta por navegador, backend del comercio y una pasarela externa de pagos Stripe. Como Equipo 3 evaluamos A05 por configuraciones incorrectas, A06 por dependencias vulnerables, protección de secretos y claves API en CI/CD, y una checklist de 10 controles antes de producción. El laboratorio demuestra cada riesgo en dos entornos aislados: vulnerable y seguro.",
             "# Despliegue tradicional sin validación de seguridad automatizada:\n# - Configuración manual por entorno sin revisión de postura\n# - Secretos en archivos locales y puertos internos publicados al host\n# - Sin correlación de eventos ni verificación de integridad en bitácoras",
-            "# Pipeline y Arquitectura DevSecOps (Defense in Depth):\n# 1. Hardening de runtime ASP.NET Core (Kestrel, RFC 9457, JWT, Rate Limiting)\n# 2. Segmentación de red en Docker Compose (internal: true, non-root, /run/secrets)\n# 3. Security Gates en CI/CD (NuGet Audit, SBOM SPDX, Trivy, SHA Pinning)\n# 4. Auditoría append-only en PostgreSQL encadenada con SHA-256 (Fail-Closed)",
+            "# Pipeline y Arquitectura DevSecOps (Defense in Depth):\n# 1. Hardening de runtime ASP.NET Core (Kestrel, RFC 9457, JWT, Rate Limiting)\n# 2. Segmentación de red en Docker Compose (internal: true, non-root, Nginx TLS)\n# 3. Secret Manager offline, backup verificable y Security Gates CI/CD\n# 4. Auditoría append-only en PostgreSQL encadenada con SHA-256 (Fail-Closed)",
             "Riesgo teórico sin evidencia verificable o exposición del host",
             "Evidencia real desde contenedores internos + Estrategias cerradas IDemoScenario + Origen etiquetado",
             "El laboratorio demuestra cómo las decisiones de arquitectura y despliegue crean, amplifican, detectan o contienen el riesgo.",
@@ -378,8 +421,8 @@ public sealed class PresentationStateService
                 "De acuerdo con la auditoría forense publicada por Paradox.ai, únicamente los investigadores accedieron a los registros durante la validación del hallazgo, visualizando la información personal y transcripciones de chat de exactamente cinco candidatos antes de detener las consultas y reportar el incidente.",
                 "El identificador secuencial 'lead_id' permitía enumerar un universo estimado en más de 64 millones de registros históricos de postulantes, incluyendo nombres completos, correos electrónicos, teléfonos, direcciones físicas, disponibilidad horaria y conversaciones con el asistente virtual Olivia.",
                 "Toda cuenta de demostración, modo de depuración (UseDeveloperExceptionPage), traza de pila o cabecera divulgativa olvidada en producción constituye superficie real de ataque. Los errores productivos deben responder exclusivamente bajo el estándar RFC 9457 (ProblemDetails) con un CorrelationId de rastreo interno."),
-            "Invoke-WebRequest -Uri \"http://vulnerable-api:8080/demo/error\" -Method GET -IncludeHeaders",
-            "Invoke-WebRequest -Uri \"http://secure-api:8080/demo/error\" -Method GET -IncludeHeaders",
+            LabCurlCommands.InspectDemoPlane("vulnerable", "/demo/error"),
+            LabCurlCommands.InspectDemoPlane("secure", "/demo/error"),
             "HttpScenarioExecutor (REAL)",
             "Enumeración de stack trace interno, cadena de conexión en mensaje de excepción y fingerprinting del motor Kestrel."),
 
@@ -398,8 +441,8 @@ public sealed class PresentationStateService
                 "Interrupción total del sistema automatizado de toma de pedidos y despacho en Japón, obligando a procesar órdenes manualmente por teléfono y fax; la normalización logística tomó hasta febrero de 2026. La investigación forense confirmó la exposición de datos personales de 5,117 empleados/familiares y 110,396 contactos de socios comerciales y clientes.",
                 "Parálisis potencial de toda la cadena de distribución nacional en ~300 plantas y centros logísticos, postergación del cierre contable auditado y caída de los ingresos trimestrales domésticos al rango del 80%–90% respecto al año anterior durante la fase crítica de recuperación.",
                 "La publicación innecesaria de puertos internos (como PostgreSQL 5432 o APIs de backend en 0.0.0.0) elimina las barreras de contención. En entornos contenerizados, las bases de datos y microservicios deben residir en redes declaradas con 'internal: true', exponiendo únicamente el gateway frontal en la interfaz requerida."),
-            "Inspect-DockerComposeTopology -File \"compose.yaml\" -Profile \"Vulnerable\"",
-            "Inspect-DockerComposeTopology -File \"compose.yaml\" -Profile \"Secure\"",
+            LabCurlCommands.ExecuteScenario("docker-exposed-ports", "Vulnerable"),
+            LabCurlCommands.ExecuteScenario("docker-exposed-ports", "Secure"),
             "ConfigurationAnalysisExecutor (ARTEFACTO LOCAL)",
             "Acceso directo desde la red anfitriona a motores PostgreSQL (5432) o microservicios sin pasar por el Control Plane."),
 
@@ -418,8 +461,8 @@ public sealed class PresentationStateService
                 "Divulgación completa e interactiva del mapa de rutas internas, endpoints administrativos, estructura exacta de DTOs, parámetros requeridos y esquemas de autenticación, eliminando la necesidad de descubrimiento a ciegas por parte de un actor externo.",
                 "Facilita la automatización masiva de ataques contra endpoints secundarios o administrativos que el equipo de desarrollo asumía 'ocultos' por no estar enlazados en la interfaz de usuario (Shadow APIs / Broken Function Level Authorization).",
                 "Desacoplar la documentación técnica de la exposición en runtime: conservar y versionar el contrato OpenAPI en el repositorio ('docs/openapi.yaml') para clientes autorizados y pruebas de contrato, pero asegurar que '/swagger/index.html' responda 404 Not Found en producción."),
-            "Invoke-WebRequest -Uri \"http://vulnerable-api:8080/swagger/index.html\" -Method GET",
-            "Invoke-WebRequest -Uri \"http://secure-api:8080/swagger/index.html\" -Method GET",
+            LabCurlCommands.InspectDemoPlane("vulnerable", "/swagger/index.html"),
+            LabCurlCommands.InspectDemoPlane("secure", "/swagger/index.html"),
             "HttpScenarioExecutor (REAL)",
             "Descubrimiento automatizado de endpoints internos y esquemas de parámetros en un entorno productivo."),
 
@@ -438,8 +481,8 @@ public sealed class PresentationStateService
                 "En el servicio vulnerable, las 6 solicitudes de la ráfaga son aceptadas con HTTP 200 OK sin ningún control de cuota, lo que dispara la alerta SEC-RATE-001 por ausencia de protección ante abuso automatizado.",
                 "Agotamiento del pool de hilos de Kestrel y de conexiones a PostgreSQL (Connection Pool Starvation), ataques de Credential Stuffing y fuerza bruta a alta velocidad, scraping masivo de catálogos y degradación global de disponibilidad (DoS).",
                 "Aplicar el middleware nativo 'AddRateLimiter' de ASP.NET Core en todos los endpoints sensibles con rechazo inmediato (HTTP 429) y combinarlo con deduplicación de alertas en ventana de 30 segundos para no saturar al operador del SOC durante una ráfaga."),
-            "1..6 | ForEach-Object { Invoke-WebRequest -Uri \"http://vulnerable-api:8080/demo/rate-limit\" -Method GET }",
-            "1..6 | ForEach-Object { Invoke-WebRequest -Uri \"http://secure-api:8080/demo/rate-limit\" -Method GET }",
+            LabCurlCommands.ExecuteScenario("rate-limiting", "Vulnerable"),
+            LabCurlCommands.ExecuteScenario("rate-limiting", "Secure"),
             "BurstHttpScenarioExecutor (REAL)",
             "Abuso de endpoints por fuerza bruta, enumeración o agotamiento de recursos sin estrangulamiento HTTP 429."),
 
@@ -458,8 +501,8 @@ public sealed class PresentationStateService
                 "En PingCAP se confirmó el acceso no autorizado a información de clientes en sistemas internos, repositorios de código fuente y claves de API cifradas (confirmándose que las bases de datos productivas TiDB de clientes no fueron comprometidas). En Vulnerable.Api, el mismo JWT con audiencia externa recibe HTTP 200 OK.",
                 "Reutilización transversal de tokens (Cross-Service Token Replay) entre microservicios que comparten proveedor de identidad (IdP), permitiendo que un token obtenido en un servicio periférico de bajo privilegio sea aceptado por APIs críticas de pagos o administración.",
                 "Validar siempre firma criptográfica, Issuer ('iss'), Audience ('aud') y expiración ('exp') con 'ClockSkew = TimeSpan.Zero', acotar el alcance de cuentas de servicio y redactar cualquier token Bearer ('[REDACTED]') antes de persistir eventos de auditoría."),
-            "Invoke-WebRequest -Uri \"http://vulnerable-api:8080/demo/protected\" -Headers @{ Authorization = \"Bearer <JWT:aud=untrusted-external-client>\" }",
-            "Invoke-WebRequest -Uri \"http://secure-api:8080/demo/protected\" -Headers @{ Authorization = \"Bearer <JWT:aud=untrusted-external-client>\" }",
+            LabCurlCommands.ExecuteScenario("jwt-validation", "Vulnerable"),
+            LabCurlCommands.ExecuteScenario("jwt-validation", "Secure"),
             "HttpScenarioExecutor (REAL)",
             "Reutilización transversal de un token JWT válido emitido para otro cliente/audiencia cuando ValidateAudience está deshabilitado."),
 
@@ -478,18 +521,18 @@ public sealed class PresentationStateService
                 "Publicación efectiva de artefactos troyanizados en el registro público y ejecución de payloads de exfiltración de variables de entorno en los runners de CI/CD que instalaron automáticamente las versiones comprometidas durante la ventana activa.",
                 "Exposición potencial global sobre miles de proyectos y pipelines empresariales que actualizaban dependencias automáticamente con rangos abiertos sin lockfiles ni verificación de procedencia.",
                 "Los escáneres de CVEs (Dependency-Check / NuGet Audit) detectan vulnerabilidades conocidas, pero la defensa ante compromisos frescos de supply chain exige fijación de versiones con lockfiles, inventario SBOM (SPDX 2.3) para determinar en minutos si un artefacto fue afectado, y aislamiento estricto de credenciales en los runners de compilación."),
-            "Get-Content evidence/samples/dependency-check.json (Mode=Vulnerable)",
-            "Get-Content evidence/samples/nuget-audit.json, evidence/samples/sbom.spdx.json, evidence/samples/trivy-image.json (Mode=Secure)",
+            LabCurlCommands.ExecuteScenario("dependency-vulnerability-scan", "Vulnerable"),
+            LabCurlCommands.ExecuteScenario("dependency-vulnerability-scan", "Secure"),
             "ArtifactInspectionExecutor (ARTEFACTO LOCAL)",
             "Inclusión transitiva de bibliotecas con CVEs críticos o paquetes comprometidos en la cadena de suministro."),
 
-        new("MOD-08", "MOD-08", "Gestión de Secretos y Credenciales Ficticias", "/secrets", "Secret Hygiene & Docker Compose Secrets", "secrets-management", SecurityRuleIds.SecretDetectedInConfiguration,
-            "Este laboratorio utiliza exclusivamente el valor ficticio 'sk_test_FAKE_FOR_CLASSROOM_ONLY'. Consulta en vivo GET /demo/secret-status en ambos contenedores para contrastar appsettings.json frente a /run/secrets/stripe_key + ISecretProvider.",
+        new("MOD-08", "MOD-08", "Gestión de Secretos y Credenciales Ficticias", "/secrets", "Secret Manager Offline & Secret Hygiene", "secrets-management", SecurityRuleIds.SecretDetectedInConfiguration,
+            "Este laboratorio usa exclusivamente un valor ficticio. GET /demo/secret-status contrasta una clave en appsettings.json con un Secret Manager offline: Secure.Api se autentica, recupera la versión en runtime y nunca entrega el valor al navegador.",
             "// appsettings.Production.json (Versionado en el repositorio Git):\n{\n  \"PaymentGateway\": {\n    \"StripeSecretKey\": \"sk_test_FAKE_FOR_CLASSROOM_ONLY\"\n  }\n}",
-            "// Program.cs + Docker Compose Secret montado en /run/secrets/stripe_key:\nbuilder.Configuration.AddKeyPerFile(\n    directoryPath: \"/run/secrets\",\n    optional: false,\n    reloadOnChange: true);\n\nbuilder.Services.AddSingleton<ISecretProvider, DockerFileSecretProvider>();",
+            "// Secure.Api -> CloudEmulator.Api (red interna):\nusing var request = new HttpRequestMessage(\n    HttpMethod.Get, \"/v1/secrets/stripe-key/value\");\nrequest.Headers.Add(\n    \"X-Lab-Service-Identity\", serviceIdentity);\n\n// Solo Secure.Api recibe el valor sintético.\n// La UI recibe provider, version y valueExposed=false.",
             "GET /demo/secret-status en Vulnerable.Api expone origen appsettings.json (valor redactado por SensitiveDataRedactor) -> SEC-SECRET-001",
-            "GET /demo/secret-status en Secure.Api confirma montaje desde /run/secrets/stripe_key vía ISecretProvider",
-            "Mantener claves secretas en bóvedas o /run/secrets, usar claves restringidas y nunca pegarlas en tickets, logs o commits.",
+            "GET /demo/secret-status en Secure.Api confirma proveedor LocalSecretManagerEmulator, versión y valueExposed=false",
+            "Mantener claves en un gestor de secretos, autenticar la carga de trabajo, rotarlas y nunca enviarlas al frontend, tickets, logs o commits.",
             new(
                 "Cloudflare / Salesloft Drift (Fuga de Tokens en Sistemas Secundarios)",
                 "2025",
@@ -497,9 +540,9 @@ public sealed class PresentationStateService
                 "Auditoría forense y búsqueda automatizada de patrones de secretos (secret scanning) ejecutada por el equipo de seguridad de Cloudflare sobre todos los registros de soporte potencialmente expuestos por el incidente del proveedor externo.",
                 "Cloudflare identificó 104 tokens de API de su plataforma que clientes o ingenieros habían incluido dentro del texto de tickets de soporte, procediendo a su rotación e invalidación inmediata. La investigación confirmó que la infraestructura central de Cloudflare no sufrió compromiso.",
                 "Cualquier clave secreta (como credenciales de Stripe, cadenas de conexión o tokens de API) almacenada en archivos de configuración versionados, volcados de error o tickets de soporte permite que la brecha de un sistema secundario escale hacia el entorno productivo principal.",
-                "Prohibir terminantemente el almacenamiento de secretos en 'appsettings.json', código fuente, logs o tickets de soporte. Proveer secretos en tiempo de ejecución mediante montajes en memoria ('/run/secrets/stripe_key' + 'ISecretProvider') y aplicar redacción automática ('SensitiveDataRedactor') antes de persistir cualquier evento."),
-            "Invoke-RestMethod -Uri \"http://vulnerable-api:8080/demo/secret-status\" -Method GET",
-            "Invoke-RestMethod -Uri \"http://secure-api:8080/demo/secret-status\" -Method GET",
+                "Prohibir el almacenamiento de secretos en 'appsettings.json', código fuente, logs o tickets. Proveerlos en runtime mediante un Secret Manager con identidad de carga, versión, rotación y auditoría; aplicar redacción antes de persistir eventos."),
+            LabCurlCommands.InspectDemoPlane("vulnerable", "/demo/secret-status"),
+            LabCurlCommands.InspectDemoPlane("secure", "/demo/secret-status"),
             "HttpScenarioExecutor (REAL)",
             "Extracción de claves de API desde archivos de configuración versionados, variables de entorno expuestas o volcados de logs."),
 
@@ -518,8 +561,8 @@ public sealed class PresentationStateService
                 "Exposición pública de secretos de CI/CD (tokens de GitHub, credenciales cloud de AWS/Azure, claves de publicación en registros de paquetes y llaves privadas) dentro de los build logs de repositorios públicos cuyos pipelines se ejecutaron durante la ventana de compromiso.",
                 "La acción estaba integrada en más de 23,000 repositorios en GitHub (radio de exposición potencial; el impacto confirmado afectó a los repositorios que ejecutaron builds activos referenciando un tag mutable durante el incidente).",
                 "Los tags de Git (@v1, @v4) son mutables y pueden ser redirigidos a código malicioso sin cambiar el archivo YAML del proyecto. Todo workflow empresarial debe fijar acciones de terceros a su commit SHA inmutable de 40 caracteres y restringir el GITHUB_TOKEN a 'permissions: contents: read'."),
-            "Inspect-GitHubWorkflowSecurity -Path \".github/workflows/*.yml\" -Profile \"Vulnerable\"",
-            "Inspect-GitHubWorkflowSecurity -Path \".github/workflows/*.yml\" -Profile \"Secure\"",
+            LabCurlCommands.ExecuteScenario("cicd-pipeline-gate", "Vulnerable"),
+            LabCurlCommands.ExecuteScenario("cicd-pipeline-gate", "Secure"),
             "ConfigurationAnalysisExecutor (ARTEFACTO LOCAL)",
             "Secuestro de tags mutables en GitHub Actions para exfiltrar secretos de compilación desde la memoria del runner."),
 
@@ -554,8 +597,8 @@ public sealed class PresentationStateService
                 "Cuando se modifica cualquier columna de un evento histórico en PostgreSQL, la verificación matemática falla de inmediato y dispara la alerta crítica SEC-LOG-001. Asimismo, cuando PostgreSQL entra en fallo, el sistema bloquea nuevas ejecuciones con HTTP 503 (AUDIT DEGRADED).",
                 "Pérdida total de validez forense, repudio de acciones críticas e imposibilidad de reconstruir la línea de tiempo de una intrusión si los logs pueden ser editados silenciosamente o si contienen tokens sin redactar.",
                 "Separar los logs operativos de diagnóstico de los eventos de auditoría de seguridad (AuditEvent), encadenar cada fila en PostgreSQL con SHA-256 y aplicar una política estricta Fail-Closed ante cualquier degradación del almacenamiento."),
-            "Invoke-RestMethod -Uri \"http://presentation-api:8080/api/v1/audit/integrity\" -Method GET (Mode=Vulnerable)",
-            "Invoke-RestMethod -Uri \"http://presentation-api:8080/api/v1/audit/integrity\" -Method GET (Mode=Secure)",
+            LabCurlCommands.ExecuteScenario("audit-integrity", "Vulnerable"),
+            LabCurlCommands.ExecuteScenario("audit-integrity", "Secure"),
             "AuditIntegrityExecutor (REAL)",
             "Manipulación o eliminación post-incidente de registros de auditoría para ocultar actividad maliciosa."),
 
