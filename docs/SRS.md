@@ -24,7 +24,7 @@ La plataforma actúa simultáneamente como:
 | `MOD-05` | Rate limiting | Demostración controlada de umbral (5 req / 10 s → `429 Too Many Requests`) |
 | `MOD-06` | JWT y OAuth | Distinción JWT vs. OAuth 2.0 y validación estricta de firma, `issuer`, `audience` y expiración (`401`) |
 | `MOD-07` | Dependencias | NuGet Audit (`dotnet package list --vulnerable --include-transitive`), OWASP Dependency-Check, SBOM y Trivy + Casos Axios 2026 y TanStack 2026 |
-| `MOD-08` | Secretos | Clave sintética `sk_test_FAKE_FOR_CLASSROOM_ONLY` en `appsettings.json` vs. `/run/secrets/stripe_key` + `ISecretProvider` + Casos Cloudflare/Salesloft 2025 y PingCAP 2026 |
+| `MOD-08` | Secretos | Clave sintética en `appsettings.json` vs. Secret Manager offline con identidad de servicio, versión, rotación y auditoría + Caso Cloudflare/Salesloft 2025 |
 | `MOD-09` | CI/CD e Infraestructura | Permisos mínimos `GITHUB_TOKEN`, acciones fijadas por SHA completo, OIDC y continuidad + Casos `tj-actions` (CVE-2025-30066) y Asahi 2025–2026 |
 | `MOD-10` | Checklist | Validación interactiva de salida a producción con exactamente 10 controles verificables |
 | `MOD-11` | Auditoría | Registro inmutable en PostgreSQL con cadena de hashes SHA-256 y verificación de integridad |
@@ -54,7 +54,7 @@ La plataforma actúa simultáneamente como:
 | **RF-13** | Exportar evidencias sanitizadas | Generar y descargar paquetes de evidencia en formato JSON o CSV asociados a una ejecución o sesión. | El archivo exportado pasa por el redactor de secretos/PII y no contiene tokens, contraseñas ni claves reales. |
 | **RF-14** | Reiniciar escenarios y laboratorio | Restablecer cualquier escenario o la sesión completa al estado `Ready`, regenerando datos sintéticos limpios. | `POST /api/v1/lab/reset` (o reset por escenario) devuelve la máquina de estados a `Ready` y audita la acción. |
 | **RF-15** | Mostrar casos reales documentados | Vincular cada módulo técnico con un incidente real documentado y analizado bajo el patrón *Error técnico → Capacidad de abuso → Detección → Blast radius → Impacto → Mitigación*. | Incluye casos McHire/Paradox (2025), Axios (2026), TanStack (2026), Cloudflare/Salesloft (2025), PingCAP (2026), `tj-actions` (2025) y Asahi Group (2025–2026). |
-| **RF-16** | Gestionar checklist de salida a producción | Presentar e interactuar con una lista de verificación de exactamente 10 controles obligatorios antes de salir a producción. | El módulo `MOD-10` muestra los 10 controles, permite marcar su estado de verificación y calcula el porcentaje de preparación (`0/10` a `10/10`). |
+| **RF-16** | Gestionar checklist de salida a producción | Presentar exactamente 10 controles obligatorios respaldados por pruebas reproducibles antes de salir a producción. | El módulo `MOD-10` no permite marcado manual: aplica `artifacts/checklist/latest.json` generado por la rutina Docker o Local y solo declara `10/10` cuando todos los resultados son `PASS`. |
 | **RF-17** | Consultar estado de servicios y operar en modo offline | Exponer endpoints de salud (`/health/live`, `/health/ready`), topología de puertos/redes Docker y estado del subsistema de auditoría, funcionando sin Internet. | La UI muestra el indicador `LAB READY` o `AUDIT DEGRADED` y todos los recursos/evidencias cargan localmente sin depender de CDNs externos ni conexión a Internet. |
 | **RF-18** | Activar modo presentación (Proyector) | Ofrecer un modo de visualización optimizado para proyección en aula que oculte controles administrativos, aumente la tipografía y guíe el escenario paso a paso. | Al activar el modo proyector (`PresentationLayout`), se simplifica la UI, se habilita navegación por teclado y se mantiene visible la consola inferior de eventos en vivo. |
 
@@ -88,5 +88,5 @@ La plataforma actúa simultáneamente como:
 2. **Distinción Simulado vs. Real (`IsSimulated`):** Todo evento y evidencia debe declarar con honestidad técnica si proviene de una comprobación en vivo del contenedor/configuración (`IsSimulated = false`) o de un artefacto/incidente histórico congelado (`IsSimulated = true`).
 3. **Modelo de Roles:**
    - `Viewer`: Consulta módulos teóricos, logs, alertas y evidencias.
-   - `Presenter`: Permisos de `Viewer` + ejecutar escenarios, comparar, reconocer alertas y marcar checklist.
+   - `Presenter`: Permisos de `Viewer` + ejecutar escenarios, comparar, reconocer alertas y aplicar un reporte verificable del checklist; no puede marcar controles manualmente desde la UI.
    - `Admin`: Permisos de `Presenter` + reiniciar laboratorio completo y verificar integridad de base de datos.

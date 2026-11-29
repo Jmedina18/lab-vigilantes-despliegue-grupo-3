@@ -44,7 +44,7 @@ Donde `CanonicalEventJson` serializa de forma determinista (propiedades en orden
 
 ---
 
-## 3. Regла de Sanitización y Datos Prohibidos en Logs (`SensitiveDataRedactor`)
+## 3. Reglа de Sanitización y Datos Prohibidos en Logs (`SensitiveDataRedactor`)
 
 Está **estrictamente prohibido** almacenar en PostgreSQL, logs operativos o archivos de evidencia exportados cualquiera de los siguientes elementos:
 - Tokens JWT completos o cabeceras `Authorization: Bearer ...` (deben reemplazarse por `[REDACTED_BEARER_TOKEN]`).

@@ -9,8 +9,12 @@ info:
   contact:
     name: Grupo 3 — Arquitectura de Sistemas Informáticos (UNITEC)
 servers:
-  - url: http://127.0.0.1:8080
-    description: Local Loopback Control Plane
+  - url: https://localhost:5443
+    description: Docker/Local TLS Gateway con CA del laboratorio
+  - url: http://127.0.0.1:5080
+    description: Docker/Local HTTP Gateway en loopback
+  - url: http://127.0.0.1:5100
+    description: Presentation.Api directa en modo Local/Offline
 
 tags:
   - name: Presentation
@@ -25,6 +29,8 @@ tags:
     description: Artefactos y exportación sanitizada
   - name: Checklist
     description: Los 10 controles obligatorios de salida a producción
+  - name: CloudEmulator
+    description: Metadata de secretos ficticios y backups lógicos sanitizados
   - name: Health
     description: Sondeos de salud y estado del subsistema de auditoría
 
@@ -321,7 +327,7 @@ paths:
     put:
       tags: [Checklist]
       operationId: updateChecklistItem
-      summary: Marcar o desmarcar un control del checklist de producción
+      summary: Compatibilidad administrativa; la UI no permite marcado manual
       parameters:
         - name: id
           in: path
@@ -343,6 +349,95 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ChecklistItemDto"
+
+  /api/v1/checklist/verification-report:
+    get:
+      tags: [Checklist]
+      operationId: getChecklistVerificationReport
+      summary: Validar el reporte generado por verify-production-checklist.ps1
+      responses:
+        "200":
+          description: Reporte válido con exactamente los controles 1..10
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChecklistVerificationReportDto"
+        "404":
+          $ref: "#/components/responses/ProblemNotFound"
+        "422":
+          description: Reporte presente pero inválido
+
+  /api/v1/checklist/apply-verification:
+    post:
+      tags: [Checklist]
+      operationId: applyChecklistVerification
+      summary: Aplicar y auditar los diez resultados del reporte verificado
+      responses:
+        "200":
+          description: Checklist actualizado; productionReady solo es true con 10 PASS
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChecklistVerificationApplyResponseDto"
+        "403":
+          description: El rol Viewer no puede mutar el checklist
+        "404":
+          $ref: "#/components/responses/ProblemNotFound"
+
+  /api/v1/cloud/secrets/stripe/metadata:
+    get:
+      tags: [CloudEmulator]
+      operationId: getSyntheticStripeSecretMetadata
+      summary: Obtener metadata del secreto ficticio sin exponer su valor
+      responses:
+        "200":
+          description: Nombre, versión, fecha de rotación y valueExposed=false
+
+  /api/v1/cloud/secrets/stripe/rotate:
+    post:
+      tags: [CloudEmulator]
+      operationId: rotateSyntheticStripeSecret
+      summary: Rotar la versión del secreto ficticio mediante identidad de servicio
+      responses:
+        "200":
+          description: Metadata de la nueva versión; el valor no se devuelve
+        "403":
+          description: El rol Viewer no puede rotar secretos
+
+  /api/v1/cloud/backups:
+    get:
+      tags: [CloudEmulator]
+      operationId: listSanitizedBackups
+      summary: Listar backups lógicos y hashes SHA-256
+      responses:
+        "200":
+          description: Metadata de backups almacenados por el emulador
+    post:
+      tags: [CloudEmulator]
+      operationId: createSanitizedBackup
+      summary: Crear un snapshot sanitizado del Control Plane
+      responses:
+        "200":
+          description: Backup creado con hash SHA-256
+        "403":
+          description: El rol Viewer no puede crear backups
+        "503":
+          $ref: "#/components/responses/ProblemAuditDegraded"
+
+  /api/v1/cloud/backups/{id}/verify:
+    post:
+      tags: [CloudEmulator]
+      operationId: verifySanitizedBackup
+      summary: Verificar hash, JSON y simulacro de restauración
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Resultado de integridad y restauración simulada
 
   /health/live:
     get:
@@ -676,6 +771,66 @@ components:
       properties:
         isCompleted:
           type: boolean
+
+    ChecklistVerificationControlDto:
+      type: object
+      required: [id, title, passed, evidence, command]
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          maximum: 10
+        title:
+          type: string
+        passed:
+          type: boolean
+        evidence:
+          type: string
+        command:
+          type: string
+
+    ChecklistVerificationReportDto:
+      type: object
+      required: [schemaVersion, mode, generatedAtUtc, allPassed, controls]
+      properties:
+        schemaVersion:
+          type: string
+          const: "1.0"
+        mode:
+          type: string
+          enum: [Docker, Local]
+        generatedAtUtc:
+          type: string
+          format: date-time
+        allPassed:
+          type: boolean
+        controls:
+          type: array
+          minItems: 10
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/ChecklistVerificationControlDto"
+
+    ChecklistVerificationApplyResponseDto:
+      type: object
+      required: [mode, passedControls, totalControls, productionReady, appliedAtUtc, checklist]
+      properties:
+        mode:
+          type: string
+        passedControls:
+          type: integer
+        totalControls:
+          type: integer
+          const: 10
+        productionReady:
+          type: boolean
+        appliedAtUtc:
+          type: string
+          format: date-time
+        checklist:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChecklistItemDto"
 
     ProblemDetails:
       type: object

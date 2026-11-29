@@ -18,7 +18,7 @@
 - **Precondiciones:** Los servicios del Control Plane (`Presentation.Web`, `Presentation.Api`, `PostgreSQL`) están en ejecución.
 - **Postcondiciones:** Se registra el evento `PresentationSessionStarted` en PostgreSQL, el indicador global muestra `LAB READY` y el cliente queda suscrito a `/hubs/events`.
 - **Flujo principal:**
-  1. El presentador accede a `http://127.0.0.1:8080`.
+  1. El presentador accede a `https://localhost:5443` (preferido) o `http://127.0.0.1:5080`.
   2. La aplicación consulta `/health/ready` y `/api/v1/modules`.
   3. El sistema crea o recupera la `PresentationSession` activa y asigna un `SessionId`.
   4. El sistema registra un `AuditEvent` de inicio de sesión.
@@ -73,7 +73,7 @@
 - **Flujo principal:**
   1. El presentador selecciona el modo **Seguro (`Secure`)** en el escenario actual y pulsa **Ejecutar**.
   2. El orquestador ejecuta la estrategia `IDemoScenario` contra `Secure.Api` o la configuración endurecida.
-  3. El sistema captura la evidencia segura (p. ej., `ProblemDetails` RFC 9457 sin stack trace, `404 Not Found` para Swagger UI en producción, `429 Too Many Requests` en la 6.ª solicitud, `401 Unauthorized` ante JWT con audiencia inválida, lectura desde `/run/secrets/stripe_key`).
+  3. El sistema captura la evidencia segura (p. ej., `ProblemDetails` RFC 9457 sin stack trace, `404 Not Found` para Swagger UI en producción, `429 Too Many Requests` en la 6.ª solicitud, `401 Unauthorized` ante JWT con audiencia inválida y metadata del Secret Manager offline sin exponer el valor).
   4. Se registra el `AuditEvent` encadenado en PostgreSQL y se notifica la finalización por SignalR.
 - **Flujos alternativos / Excepciones:**
   - *A1 — Concurrencia:* Si hay una ejecución en curso, devuelve `409 Conflict`.
@@ -156,12 +156,13 @@
 - **Propósito:** Evaluar interactivamente los 10 controles obligatorios de salida a producción al cierre de la exposición.
 - **Actor primario:** Presentador.
 - **Precondiciones:** Sesión de presentación activa.
-- **Postcondiciones:** El estado de cada uno de los 10 ítems se actualiza, se muestra el indicador `10/10 Production Ready` y cada cambio genera un `AuditEvent`.
+- **Postcondiciones:** Los resultados de los 10 controles se aplican desde un reporte válido, se muestra `10/10 Production Ready` únicamente si todos son `PASS` y cada aplicación genera auditoría.
 - **Flujo principal:**
   1. El presentador abre `MOD-10 (Checklist)`.
-  2. El sistema consulta `GET /api/v1/checklist` y presenta los 10 controles de producción vinculados a las evidencias ejecutadas durante la sesión.
-  3. El presentador marca cada control verificado (`PUT /api/v1/checklist/{id}`).
-  4. El sistema persiste el cambio en PostgreSQL, registra el `AuditEvent` `ChecklistItemUpdated` y actualiza el medidor de preparación (`0/10` → `10/10`).
+  2. El operador ejecuta `scripts/verify-production-checklist.ps1 -Mode Docker` o `-Mode Local`, que genera `artifacts/checklist/latest.json`.
+  3. La UI consulta `GET /api/v1/checklist/verification-report` y valida esquema `1.0`, IDs exactos `1..10`, ausencia de duplicados y consistencia de `allPassed`.
+  4. El presentador pulsa **Aplicar reporte verificado** (`POST /api/v1/checklist/apply-verification`).
+  5. El sistema persiste y audita los diez resultados; la UI no ofrece marcado manual.
 - **Requisitos relacionados:** RF-07, RF-16, RNF-04.
 
 ---
@@ -185,7 +186,7 @@
 - **Propósito:** Verificar el estado operativo del Control Plane, PostgreSQL y los servicios del Demo Plane, así como inspeccionar qué puertos están publicados al host frente a redes internas.
 - **Actor primario:** Operador / Presentador.
 - **Precondiciones:**Aplicación iniciada.
-- **Postcondiciones:** Se presenta el estado de salud (`Healthy` / `Degraded`) y la matriz de aislamiento de puertos (`127.0.0.1:8080` vs. redes internas de Docker).
+- **Postcondiciones:** Se presenta el estado de salud (`Healthy` / `Degraded`) y la matriz de aislamiento: Nginx en loopback `127.0.0.1:5080/5443` frente a servicios internos sin puertos host.
 - **Flujo principal:**
   1. El sistema o el operador consulta `/health/live`, `/health/ready` o el módulo `MOD-03 (Puertos y servicios)`.
   2. El backend verifica la conexión a PostgreSQL, el estado del writer de auditoría y la configuración declarada en `compose.yaml`.

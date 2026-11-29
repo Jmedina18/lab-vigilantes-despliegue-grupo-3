@@ -5,8 +5,8 @@
 Ninguna fase, historia, módulo o escenario del proyecto **VigilantesDelDespliegue** se considera terminado (*Done*) hasta que cumpla verificablemente con **todos** los siguientes puntos:
 
 1. **Cumplimiento y Trazabilidad de Requisitos:**
-   - Satisface los criterios de aceptación definidos en [SRS.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/SRS.md) y su flujo en [USE-CASES.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/USE-CASES.md).
-   - Está registrado y actualizado en [TRACEABILITY-MATRIX.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/TRACEABILITY-MATRIX.md).
+   - Satisface los criterios de aceptación definidos en [SRS.md](SRS.md) y su flujo en [USE-CASES.md](USE-CASES.md).
+   - Está registrado y actualizado en [TRACEABILITY-MATRIX.md](TRACEABILITY-MATRIX.md).
 2. **Compilación Estricta en .NET 10 LTS:**
    - Compila con `dotnet build` sobre `net10.0` (SDK `10.0.404`) con **`0 Warning(s)` y `0 Error(s)`** (`TreatWarningsAsErrors=true`).
    - No introduce supresiones indiscriminadas (`#pragma warning disable`) ni bloques `catch` vacíos.
@@ -23,7 +23,7 @@ Ninguna fase, historia, módulo o escenario del proyecto **VigilantesDelDesplieg
 6. **Pruebas Automatizadas Ejecutadas y Aprobadas:**
    - Cuenta con pruebas positivas y negativas (unitarias, integración, arquitectura y especificación Gherkin) que aprueban al ejecutar `dotnet test`.
 7. **Evidencia y Operación Offline:**
-   - Genera o actualiza su artefacto de evidencia correspondiente en `evidence/` catalogado en [EVIDENCE-MATRIX.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/EVIDENCE-MATRIX.md).
+   - Genera o actualiza su artefacto de evidencia correspondiente en `evidence/` catalogado en [EVIDENCE-MATRIX.md](EVIDENCE-MATRIX.md).
    - Funciona al 100% sin conexión a Internet ni dependencia de CDNs externos.
 
 ---
@@ -32,13 +32,15 @@ Ninguna fase, historia, módulo o escenario del proyecto **VigilantesDelDesplieg
 
 El módulo de cierre de la aplicación verifica exactamente estos 10 controles de producción:
 
-1. **Configuración de producción endurecida:** `DEBUG`/desarrollo deshabilitado, errores sanitizados con RFC 9457 `ProblemDetails` y Swagger UI restringido según política.
-2. **Reducción de superficie de ataque en red:** Publicar únicamente puertos y servicios requeridos (`127.0.0.1:8080`), manteniendo servicios internos y bases de datos PostgreSQL en redes internas (`internal: true`).
-3. **Cabeceras HTTP y transporte seguro:** Eliminación de cabeceras divulgativas (`Server`, `X-Powered-By`) y aplicación de cabeceras de seguridad (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Content-Security-Policy`).
-4. **Auditoría de dependencias de software:** Ejecución de `dotnet package list --vulnerable --include-transitive` y OWASP Dependency-Check sin vulnerabilidades por encima del umbral aprobado.
-5. **Inventario SBOM y seguridad de contenedores:** Generación de SBOM (SPDX) y escaneo de imagen final con Trivy utilizando usuarios no privilegiados.
-6. **Higiene y gestión de secretos:** Cero secretos reales en repositorio, imágenes, logs o `appsettings.json`; provisión mediante `/run/secrets/...` e `ISecretProvider`.
-7. **Autenticación, autorización y mínimo privilegio:** Validación completa de tokens JWT Bearer (firma, `issuer`, `audience`, expiración) y control de acceso basado en roles (`Viewer`, `Presenter`, `Admin`).
-8. **Protección contra abuso y pruebas automatizadas:** Políticas de Rate Limiting (`429 Too Many Requests`), idempotencia (`Idempotency-Key`), bloqueo de concurrencia (`409 Conflict`) y suite de pruebas en verde.
-9. **Seguridad del pipeline CI/CD:** Permisos mínimos explícitos para `GITHUB_TOKEN` (`contents: read`), acciones de terceros fijadas a commit SHA completo y gates de seguridad activos.
-10. **Observabilidad, integridad de auditoría y recuperación:** Registro de `AuditEvent` con cadena SHA-256 en PostgreSQL, modo *fail-closed* verificado, alertas deduplicadas en tiempo real y procedimiento de reset/rollback probado.
+1. **Hardening HTTP:** comparar el error vulnerable con el seguro y confirmar RFC 9457, cabeceras defensivas y ausencia de stack trace en `Secure.Api`.
+2. **Puertos y redes:** confirmar loopback en el borde, redes `internal:true` en Docker y PostgreSQL sin `5432` publicado al host.
+3. **TLS:** validar `https://localhost:5443` contra la CA local generada en `artifacts/tls/ca.crt`.
+4. **OpenAPI:** comprobar Swagger UI `200` en el entorno vulnerable, `404` en el seguro y contrato versionado en `docs/openapi.yaml`.
+5. **Dependencias A06:** ejecutar NuGet Audit y validar el reporte offline de OWASP Dependency-Check, identificado explícitamente como fixture sintético.
+6. **SBOM y contenedores:** validar el SBOM SPDX 2.3 y el reporte Trivy offline con origen y resultado reproducibles.
+7. **Secret Manager y Stripe:** comprobar que `Secure.Api` recupera el secreto ficticio del emulador local autenticado y que frontend/logs nunca reciben su valor.
+8. **CI/CD:** verificar permisos mínimos, acciones fijadas a SHA completo y todas las pruebas automatizadas en verde.
+9. **Backup y recuperación:** crear un respaldo lógico sanitizado en `CloudEmulator.Api` y aprobar hash SHA-256, JSON y simulacro de restauración.
+10. **Auditoría y smoke test:** confirmar integridad SHA-256, catálogo de escenarios accesible y evidencias disponibles.
+
+La única fuente que puede completar `MOD-10` es `artifacts/checklist/latest.json`, generado por `scripts/verify-production-checklist.ps1`. La interfaz no permite marcar controles manualmente.

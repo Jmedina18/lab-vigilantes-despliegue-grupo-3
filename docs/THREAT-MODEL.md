@@ -17,10 +17,11 @@ Dado que **VigilantesDelDespliegue** es un simulador educativo que incluye confi
 
 ## 2. Fronteras de Confianza (Trust Boundaries)
 
-1. **TB-01 — Red Externa / Red del Aula vs. Loopback del Host (`127.0.0.1`):** Ningún servicio del laboratorio debe escuchar en `0.0.0.0` hacia la red Wi-Fi/LAN del aula. El punto de entrada `Presentation.Web` se vincula exclusivamente a `127.0.0.1:8080`.
+1. **TB-01 — Red Externa / Red del Aula vs. Loopback del Host (`127.0.0.1`):** Ningún servicio debe escuchar hacia la Wi-Fi/LAN. En Docker, solo Nginx publica `127.0.0.1:5080` y `127.0.0.1:5443`; el resto opera en redes internas.
 2. **TB-02 — Navegador del Presentador vs. Control API (`/api/v1`):** Todas las acciones mutables requieren autorización (`Presenter`/`Admin`), clave de idempotencia y validación de máquina de estados.
 3. **TB-03 — Control Plane vs. Demo Plane (Red interna Docker):** `Vulnerable.Api` y `Secure.Api` residen en redes internas de Docker (`demo-vulnerable`, `demo-secure` con `internal: true`). Solo el `ScenarioOrchestrator` interactúa con ellos mediante estrategias cerradas `IDemoScenario`.
 4. **TB-04 — Subsistema de Auditoría vs. Almacenamiento / Exportación:** Todo dato que entra a PostgreSQL o sale como evidencia descargable atraviesa la frontera de sanitización (`SensitiveDataRedactor`).
+5. **TB-05 — Carga de trabajo vs. Cloud Emulator:** `Secure.Api` y `Presentation.Api` usan una identidad sintética para acceder a secretos y backups. El valor del secreto nunca se reenvía al navegador y los backups que lo contengan son rechazados.
 
 ---
 

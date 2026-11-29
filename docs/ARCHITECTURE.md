@@ -5,7 +5,7 @@
 **VigilantesDelDespliegue** aplica una arquitectura limpia por capas en **.NET 10 LTS (`net10.0`)** con una separación física y lógica estricta entre dos planos de ejecución:
 
 1. **Control Plane (Plano de Control Seguro):** Contiene la interfaz interactiva en **Blazor Web App (Interactive Server)**, la **Control API (`/api/v1`)**, el **Orquestador de Escenarios (`ScenarioOrchestrator`)**, el **Motor Determinista de Reglas y Alertas (`AlertRuleEngine`)**, el hub de eventos en tiempo real (**SignalR `/hubs/events`**) y el almacenamiento persistente de auditoría y estado en **PostgreSQL**.
-2. **Demo Plane (Plano de Demostración Aislado):** Contiene los servicios intencionalmente vulnerables (`Vulnerable.Api`), su contraparte endurecida (`Secure.Api`) y el conjunto de datos sintéticos (`SyntheticData`). Estos servicios nunca se exponen públicamente; operan en redes internas de Docker (`internal: true`) o vinculados exclusivamente a loopback (`127.0.0.1`).
+2. **Demo Plane (Plano de Demostración Aislado):** Contiene `Vulnerable.Api`, `Secure.Api`, `SyntheticData` y `CloudEmulator.Api`, que simula offline un Secret Manager versionado y un servidor remoto de backups lógicos. Ninguno se publica en Docker; en modo local se vinculan exclusivamente a loopback.
 
 > **Regla arquitectónica inquebrantable:** El presentador y el navegador nunca invocan directamente a `Vulnerable.Api` ni envían comandos arbitrarios. Toda interacción pasa por `Presentation.Api` → `ScenarioOrchestrator`, el cual únicamente ejecuta estrategias precompiladas que implementan `IDemoScenario`.
 
@@ -34,7 +34,10 @@ flowchart TB
         SynthData["SyntheticData (Datos 100% Ficticios)"]
     end
 
-    Actor -->|"HTTPS/HTTP 127.0.0.1:8080"| Web
+    Edge["Nginx TLS Gateway (127.0.0.1:5080/5443)"]
+    Cloud["CloudEmulator.Api (Secret Manager + Backup)"]
+    Actor -->|"HTTPS/HTTP"| Edge
+    Edge --> Web
     Web -->|"REST /api/v1 + X-Correlation-ID"| Api
     Hub -.->|"Eventos y Alertas en Vivo (SignalR)"| Web
     Api --> Orch
@@ -42,6 +45,8 @@ flowchart TB
     Orch -->|"Operación Controlada (IDemoScenario)"| SecApi
     VulnApi --> SynthData
     SecApi --> SynthData
+    SecApi -->|"Identidad de servicio + secreto versionado"| Cloud
+    Api -->|"Snapshot sanitizado + verificación SHA-256"| Cloud
     Orch --> Redactor
     Redactor --> PgControl
     Redactor --> EvidenceStore
@@ -67,6 +72,7 @@ La solución `VigilantesDelDespliegue.slnx` se organiza en los siguientes proyec
 | `labs/SyntheticData` | Demo Plane | *Ningún proyecto interno* | Generadores deterministas de datos ficticios de e-commerce, tokens JWT sintéticos de prueba y claves con formato `sk_test_FAKE_FOR_CLASSROOM_ONLY`. |
 | `labs/Vulnerable.Api` | Demo Plane | `Demo.Contracts`, `SyntheticData` | Microservicio demostrativo con configuraciones inseguras controladas (errores detallados, cabeceras expuestas, Swagger UI en perfil `Production`, sin rate limit, validación JWT incompleta). |
 | `labs/Secure.Api` | Demo Plane | `Demo.Contracts`, `SyntheticData` | Microservicio demostrativo endurecido (`ProblemDetails` sanitizado, cabeceras seguras, Swagger UI deshabilitado en `Production`, `FixedWindowLimiter` 5 req/10 s, validación JWT Bearer completa, secretos vía `ISecretProvider`). |
+| `labs/CloudEmulator.Api` | Servicio externo simulado | *Ningún proyecto interno* | Emula offline identidad de servicio, secreto Stripe ficticio versionado/rotatorio, auditoría de acceso y almacenamiento de backups lógicos con SHA-256 y simulacro de restauración. |
 
 ---
 
@@ -151,10 +157,11 @@ El esquema en PostgreSQL separa los registros operativos de la evidencia formal 
 ## 7. Decisiones Arquitectónicas (ADRs)
 
 Las decisiones estructurales del sistema se encuentran documentadas formalmente en `docs/ADR/`:
-- [ADR-001-blazor.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/ADR/ADR-001-blazor.md) — Selección de Blazor Web App Interactive Server + SignalR + .NET 10 LTS.
-- [ADR-002-demo-isolation.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/ADR/ADR-002-demo-isolation.md) — Separación Control Plane / Demo Plane, estrategia `IDemoScenario` y aislamiento en Docker Compose.
-- [ADR-003-audit-storage.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/ADR/ADR-003-audit-storage.md) — Almacenamiento de auditoría en PostgreSQL con cadena de hashes SHA-256 y modo *fail-closed*.
-- [ADR-004-openapi-production.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/ADR/ADR-004-openapi-production.md) — Gestión de contratos OpenAPI versionados (`docs/openapi.yaml`) frente a deshabilitación de Swagger UI en producción.
+- [ADR-001-blazor.md](ADR/ADR-001-blazor.md) — Selección de Blazor Web App Interactive Server + SignalR + .NET 10 LTS.
+- [ADR-002-demo-isolation.md](ADR/ADR-002-demo-isolation.md) — Separación Control Plane / Demo Plane, estrategia `IDemoScenario` y aislamiento en Docker Compose.
+- [ADR-005-offline-cloud-tls-backup.md](ADR/ADR-005-offline-cloud-tls-backup.md) — Nginx TLS, Secret Manager offline y respaldo lógico verificable.
+- [ADR-003-audit-storage.md](ADR/ADR-003-audit-storage.md) — Almacenamiento de auditoría en PostgreSQL con cadena de hashes SHA-256 y modo *fail-closed*.
+- [ADR-004-openapi-production.md](ADR/ADR-004-openapi-production.md) — Gestión de contratos OpenAPI versionados (`docs/openapi.yaml`) frente a deshabilitación de Swagger UI en producción.
 
 
 ---

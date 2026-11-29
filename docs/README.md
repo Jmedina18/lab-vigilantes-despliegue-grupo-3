@@ -1,25 +1,33 @@
-# Índice de Ingeniería Documental — VigilantesDelDespliegue
+# Índice de ingeniería documental — VigilantesDelDespliegue
 
-Este directorio contiene la especificación completa de ingeniería de software, arquitectura, seguridad, contratos y trazabilidad del proyecto **VigilantesDelDespliegue**.
+Documentación funcional, arquitectónica, operativa y de trazabilidad del laboratorio. El código ejecutable es la fuente de verdad; estos documentos describen el comportamiento verificado en los modos Docker y Local/Offline.
 
-## Documentos Principales
+## Documentos principales
 
-1. [SRS.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/SRS.md) — Especificación de Requisitos de Software (`RF-01`..`RF-18`, `RNF-01`..`RNF-15`, módulos `MOD-00`..`MOD-13`).
-2. [USE-CASES.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/USE-CASES.md) — Especificación formal de los 12 casos de uso (`UC-01`..`UC-12`).
-3. [ARCHITECTURE.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/ARCHITECTURE.md) — Arquitectura por capas en .NET 10 LTS, separación Control Plane vs. Demo Plane, máquina de estados y esquema PostgreSQL.
-4. [API-DESIGN.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/API-DESIGN.md) y [openapi.yaml](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/openapi.yaml) — Diseño de la API REST `/api/v1`, errores RFC 9457 `ProblemDetails`, contratos SignalR `/hubs/events` y especificación OpenAPI 3.1.
-5. [THREAT-MODEL.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/THREAT-MODEL.md) — Modelo de amenazas STRIDE, fronteras de confianza y controles de aislamiento.
-6. [LOGGING-POLICY.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/LOGGING-POLICY.md) — Política de auditoría en PostgreSQL, cadena de hashes SHA-256, sanitización, reglas `SEC-*` y modo *fail-closed*.
-7. [TEST-PLAN.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/TEST-PLAN.md) — Estrategia de pruebas multinivel y catálogo de 25 pruebas obligatorias (`T-001`..`T-025`).
-8. [TRACEABILITY-MATRIX.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/TRACEABILITY-MATRIX.md) — Matriz de trazabilidad extremo a extremo (RF ↔ RNF ↔ UC ↔ Feature ↔ API ↔ Regla ↔ Prueba ↔ Evidencia).
-9. [EVIDENCE-MATRIX.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/EVIDENCE-MATRIX.md) — Catálogo de evidencias reproducibles (`EV-01`..`EV-16`) y entregable complementario del Laboratorio 1.
-10. [RUNBOOK.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/RUNBOOK.md) — Manual de operación, comandos Docker Compose, contingencia offline y solución de problemas.
-11. [PRESENTATION-SCRIPT.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/PRESENTATION-SCRIPT.md) — Guion de defensa de 20–25 minutos y patrón narrativo de 10 pasos por módulo.
-12. [DEFINITION-OF-DONE.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/DEFINITION-OF-DONE.md) — Criterios de finalización y los 10 controles del checklist de salida a producción.
+1. [SRS.md](SRS.md) — requisitos `RF-01..RF-18`, `RNF-01..RNF-15` y módulos `MOD-00..MOD-13`.
+2. [USE-CASES.md](USE-CASES.md) — casos de uso `UC-01..UC-12`.
+3. [ARCHITECTURE.md](ARCHITECTURE.md) — Control Plane, Demo Plane, Nginx/TLS, PostgreSQL y Cloud Emulator.
+4. [API-DESIGN.md](API-DESIGN.md) y [openapi.yaml](openapi.yaml) — API `/api/v1`, RFC 9457, SignalR y contratos de terminal.
+5. [THREAT-MODEL.md](THREAT-MODEL.md) — STRIDE, fronteras de confianza y controles de aislamiento.
+6. [LOGGING-POLICY.md](LOGGING-POLICY.md) — auditoría PostgreSQL, SHA-256, sanitización y reglas `SEC-*`.
+7. [TEST-PLAN.md](TEST-PLAN.md) — pruebas multinivel y verificaciones `T-001..T-025`.
+8. [TRACEABILITY-MATRIX.md](TRACEABILITY-MATRIX.md) — relación RF ↔ RNF ↔ UC ↔ API ↔ prueba ↔ evidencia.
+9. [EVIDENCE-MATRIX.md](EVIDENCE-MATRIX.md) — evidencias reproducibles `EV-01..EV-18`.
+10. [RUNBOOK.md](RUNBOOK.md) — operación Docker/Local, TLS, checklist, backup y contingencia offline.
+11. [PRESENTATION-SCRIPT.md](PRESENTATION-SCRIPT.md) — guion de defensa de 20–25 minutos.
+12. [DEFINITION-OF-DONE.md](DEFINITION-OF-DONE.md) — criterios de finalización y 10 controles verificables.
 
-## Registros de Decisiones de Arquitectura (`ADR/`)
+## Decisiones de arquitectura
 
-- [ADR-001-blazor.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/ADR/ADR-001-blazor.md)
-- [ADR-002-demo-isolation.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/ADR/ADR-002-demo-isolation.md)
-- [ADR-003-audit-storage.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/ADR/ADR-003-audit-storage.md)
-- [ADR-004-openapi-production.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/ADR/ADR-004-openapi-production.md)
+- [ADR-001 — Blazor](ADR/ADR-001-blazor.md)
+- [ADR-002 — Aislamiento del Demo Plane](ADR/ADR-002-demo-isolation.md)
+- [ADR-003 — Auditoría en PostgreSQL](ADR/ADR-003-audit-storage.md)
+- [ADR-004 — OpenAPI en producción](ADR/ADR-004-openapi-production.md)
+- [ADR-005 — Servicios cloud offline, TLS y recuperación](ADR/ADR-005-offline-cloud-tls-backup.md)
+
+## Convenciones operativas
+
+- **Docker:** solo Nginx publica `127.0.0.1:5080` y `127.0.0.1:5443`; los demás servicios permanecen internos.
+- **Local/Offline:** los procesos .NET escuchan únicamente en loopback (`5100..5103`, `5080/5443`).
+- **MOD-05:** un `curl.exe` local equivale a una petición; el ciclo `1..6` genera seis. En Docker, un solo `POST` de control hace que `BurstHttpScenarioExecutor` envíe seis `GET` reales.
+- **Checklist:** `MOD-10` solo aplica `artifacts/checklist/latest.json`; no permite marcar ítems manualmente.

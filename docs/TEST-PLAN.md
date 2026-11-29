@@ -30,7 +30,7 @@ Esta matriz unifica las pruebas `UT-01..03`, `IT-01..07`, `E2E-01` y `SEC-01..04
 | **T-008** | — | Integración | Errores HTTP detallados (stack trace sintético) vs. RFC 9457 `ProblemDetails` | Alerta `SEC-HTTP-001` en vulnerable; JSON RFC 9457 sanitizado en seguro |
 | **T-009** | IT-04 | Integración | Rate limiting: 5 solicitudes dentro del umbral y 6.ª solicitud en ventana de 10 s | Solicitudes 1..5 devuelven `200 OK`; 6.ª devuelve `429 Too Many Requests` y alerta `SEC-RATE-001` |
 | **T-010** | IT-05 | Integración | Validación JWT Bearer ante token sintético con firma, `issuer`, `audience` o expiración inválida | Rechazo con `401 Unauthorized`, alerta `SEC-AUTH-001` y token redactado en logs |
-| **T-011** | SEC-04 | Unitaria / Seg. | Detección de secreto ficticio (`sk_test_FAKE_FOR_CLASSROOM_ONLY`) en configuración vs. `ISecretProvider` | Alerta crítica `SEC-SECRET-001` con hash del artefacto; cero secretos reales |
+| **T-011** | SEC-04 | Unitaria / Seg. | Detección de secreto ficticio en configuración vs. `ISecretProvider` respaldado por `CloudEmulator.Api` | Alerta crítica `SEC-SECRET-001`; identidad y versión verificables; cero secretos reales o valores enviados al navegador |
 | **T-012** | SEC-01..03 | Integración / Seg. | Evaluación de reportes de dependencias (NuGet Audit, Dependency-Check, SBOM, Trivy) | Alerta `SEC-DEP-001` ante paquete sobre umbral CVSS; verificación en modo seguro |
 | **T-013** | IT-06 | Infraestructura | Aislamiento de puertos y redes Docker (`127.0.0.1` y redes `internal: true`, BD sin puerto host) | Alerta `SEC-PORT-001` / `SEC-DB-001` en topología vulnerable; cero puertos internos expuestos en modo seguro |
 | **T-014** | IT-01 | Integración | Persistencia completa de `AuditEvent` en PostgreSQL para toda acción mutable | Registro persistido con `CorrelationId`, `SessionId`, `ActorId` y `IsSimulated` |
@@ -44,11 +44,13 @@ Esta matriz unifica las pruebas `UT-01..03`, `IT-01..07`, `E2E-01` y `SEC-01..04
 | **T-022** | UT-01 | Unitaria / Int. | Control de concurrencia e idempotencia en máquina de estados | Transición inválida o ejecución duplicada en curso responde `409 Conflict` |
 | **T-023** | UT-03 | Unitaria | Redacción automática de tokens Bearer, contraseñas y claves por `SensitiveDataRedactor` | Campos sensibles reemplazados por `[REDACTED]` antes de guardar o exportar |
 | **T-024** | — | Integración | Autorización de operaciones mutables por rol (`Viewer` vs. `Presenter` / `Admin`) | `Viewer` recibe `403 Forbidden` al intentar ejecutar o reiniciar escenarios |
-| **T-025** | E2E-01 | E2E / Sistema | Flujo integral de presentación: inicio → ejecución vulnerable → alerta → ejecución segura → comparación → checklist 10/10 | Todos los pasos completados y auditados con integridad válida |
+| **T-025** | E2E-01 | E2E / Sistema | Flujo integral: portada → ejecución vulnerable → alerta → ejecución segura → comparación → aplicación del reporte verificable del checklist | Los 10 controles provienen de `artifacts/checklist/latest.json`; no existe marcado manual en la UI |
 
 ---
 
 ## 3. Criterios de Aprobación y Cobertura
+
+**Línea base verificada el 2026-11-28:** 35/35 pruebas aprobadas, compilación con 0 advertencias y 0 errores.
 
 1. **100% de aprobación** en las pruebas automatizadas ejecutadas mediante `dotnet test`.
 2. **Cero advertencias de compilación** (`TreatWarningsAsErrors=true`).
@@ -62,8 +64,8 @@ Esta matriz unifica las pruebas `UT-01..03`, `IT-01..07`, `E2E-01` y `SEC-01..04
 
 | Ejecutor | Prueba Automatizada | Validación Exacta |
 | --- | --- | --- |
-| `HttpScenarioExecutor` (`MOD-02`, `MOD-04`, `MOD-06`, `MOD-08`) | `Orchestrator_ExecutesAll10Scenarios_AgainstRealDemoPlaneAndArtifacts...` + `HttpScenarioExecutor_RejectsArbitraryHosts_AndArbitraryPaths` | Error: stack trace + headers (`Server`, `X-Powered-By`) vs. RFC 9457 `ProblemDetails` + `nosniff`. Swagger: `200` vs. `404`. JWT: `200` vs. `401`. Secretos: `appsettings.json` vs. `/run/secrets/stripe_key` (`ISecretProvider`). Rechaza cualquier host distinto de `vulnerable-api` / `secure-api`. |
-| `BurstHttpScenarioExecutor` (`MOD-05`) | `Orchestrator_ExecutesAll10Scenarios...` (`rate-limiting`) | 6 solicitudes HTTP reales a `/demo/rate-limit`: `200×6` en `Vulnerable.Api` vs. `200×5 + 429` en `Secure.Api`. |
+| `HttpScenarioExecutor` (`MOD-02`, `MOD-04`, `MOD-06`, `MOD-08`) | `Orchestrator_ExecutesAll10Scenarios_AgainstRealDemoPlaneAndArtifacts...` + `HttpScenarioExecutor_RejectsArbitraryHosts_AndArbitraryPaths` | Error: stack trace + headers (`Server`, `X-Powered-By`) vs. RFC 9457 `ProblemDetails` + `nosniff`. Swagger: `200` vs. `404`. JWT: `200` vs. `401`. Secretos: configuración vulnerable vs. metadata obtenida con identidad desde `CloudEmulator.Api`. Rechaza hosts/rutas no permitidos. |
+| `BurstHttpScenarioExecutor` (`MOD-05`) | `Orchestrator_ExecutesAll10Scenarios...` (`rate-limiting`) | Un `POST` de control dispara 6 `GET` reales a `/demo/rate-limit`: `200×6` en `Vulnerable.Api` vs. `200×5 + 429` en `Secure.Api`; `requestsSent=6` y la lista `statuses` proceden de respuestas reales. |
 | `ConfigurationAnalysisExecutor` (`MOD-03`, `MOD-09`) | `Orchestrator_ExecutesAll10Scenarios...` (`docker-exposed-ports`, `cicd-pipeline-gate`) | Inspección real de `compose.yaml` (`internal: true`, `127.0.0.1`) y `.github/workflows/*.yml` (`permissions: contents: read`, SHA pinning de 40 caracteres). Origen: `ConfigurationAnalysis`. |
 | `ArtifactInspectionExecutor` (`MOD-07`) | `Orchestrator_ExecutesAll10Scenarios...` (`dependency-vulnerability-scan`) | Inspección de `evidence/samples/nuget-audit.json`, `dependency-check.json`, `sbom.spdx.json` y `trivy-image.json`. Origen: `Fixture`. |
 | `AuditIntegrityExecutor` (`MOD-11`) | `Orchestrator_ExecutesAll10Scenarios...` (`audit-integrity`) | Verificación real de PostgreSQL y cadena SHA-256 (`RecordHash = SHA256(CanonicalPayload || PreviousHash)`). Origen: `Real`. |

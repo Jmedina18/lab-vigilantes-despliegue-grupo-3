@@ -42,16 +42,11 @@ O mediante el script automatizado (implementado en Fase 6/7):
 
 ### 3.2 Arranque del Laboratorio con Docker Compose
 
-Para iniciar el **Control Plane** (Presentación Blazor + Control API + PostgreSQL en red interna):
+Para generar TLS e iniciar todos los servicios:
 
 ```powershell
+./scripts/generate-lab-certificates.ps1
 docker compose up -d --build
-```
-
-Para iniciar adicionalmente los contenedores aislados del **Demo Plane** (perfiles `vulnerable` y `secure`):
-
-```powershell
-docker compose --profile vulnerable --profile secure up -d --build
 ```
 
 O utilizando el script de inicio:
@@ -61,8 +56,9 @@ O utilizando el script de inicio:
 ```
 
 Una vez iniciado, abrir el navegador exclusivamente en loopback local:
-- **Interfaz de Presentación (SOC UI):** `http://127.0.0.1:8080`
-- **Health Check Readiness:** `http://127.0.0.1:8080/health/ready`
+- **SOC UI HTTP:** `http://127.0.0.1:5080`
+- **SOC UI HTTPS:** `https://localhost:5443`
+- **Validación TLS:** `curl.exe --cacert artifacts/tls/ca.crt https://localhost:5443/health/live`
 
 ### 3.3 Reinicio Rápido durante la Exposición (Reset a Estado Limpio)
 
@@ -79,8 +75,19 @@ Si durante la presentación se desea repetir una demostración desde cero (crite
 ```powershell
 ./scripts/stop-lab.ps1
 # o directamente:
-docker compose --profile vulnerable --profile secure down
+docker compose down
 ```
+
+### 3.5 Verificación de Rate Limiting
+
+En modo Local, un `curl.exe` produce una sola petición. Las seis solicitudes deben aparecer explícitamente en el ciclo:
+
+```powershell
+1..6 | ForEach-Object { curl.exe -i http://127.0.0.1:5101/demo/rate-limit }
+1..6 | ForEach-Object { curl.exe -i http://127.0.0.1:5102/demo/rate-limit }
+```
+
+En Docker/frontend se ejecuta un solo `POST /api/v1/executions` con `scenarioId=rate-limiting`. Ese comando de control activa `BurstHttpScenarioExecutor`, que envía seis `GET` reales dentro de la red privada y devuelve la secuencia observada. No es una salida preconstruida.
 
 ---
 
@@ -90,7 +97,9 @@ Si el aula o salón de defensa no dispone de acceso a Internet o si el motor de 
 
 1. **Cero dependencia de CDNs:** Todas las hojas de estilo, fuentes, iconos y diagramas se sirven localmente desde `wwwroot/`.
 2. **Evidencias Congeladas Verificables:** Los reportes de herramientas que normalmente consultan bases de datos externas (como NVD en OWASP Dependency-Check o Trivy) están pre-generados, sanitizados y versionados en `evidence/samples/` y `evidence/fixtures/`.
-3. **Respaldo de Ejecución Directa .NET 10:** El Control Plane puede ejecutarse directamente con `dotnet run --project src/Presentation.Web` utilizando los escenarios locales y artefactos verificables sin requerir conexión externa.
+3. **Ejecución directa .NET 10:** Los cinco procesos locales documentados en `README.md` permiten probar APIs con `curl.exe` sin Docker.
+4. **Checklist verificable:** `verify-production-checklist.ps1 -Mode Docker|Local` genera el único reporte aceptado por `MOD-10`.
+5. **Recuperación:** `backup-control-plane.ps1` crea un snapshot sanitizado en `CloudEmulator.Api` y valida hash, JSON y esquema de restauración.
 
 ---
 

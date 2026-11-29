@@ -3,7 +3,7 @@
 ## 1. Principios de Diseño de la API de Control
 
 1. **Versionado Explícito:** Todos los endpoints de negocio están bajo el prefijo `/api/v1`.
-2. **Contrato como Fuente de Verdad:** El contrato OpenAPI 3.1 reside versionado en [docs/openapi.yaml](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/openapi.yaml).
+2. **Contrato como Fuente de Verdad:** El contrato OpenAPI 3.1 reside versionado en [openapi.yaml](openapi.yaml).
 3. **Prohibición de Ejecución Arbitraria:** No existe ningún endpoint genérico tipo `POST /execute { "command": "...", "target": "..." }`. El endpoint de ejecución recibe únicamente un `scenarioId` pre-registrado en el catálogo de estrategias `IDemoScenario` y un modo (`Vulnerable` o `Secure`).
 4. **Trazabilidad e Idempotencia:**
    - Cabecera `X-Correlation-ID` (UUID): Propagada en todas las peticiones y respuestas. Si el cliente no la envía, la API genera una nueva y la devuelve en la respuesta.
@@ -32,7 +32,14 @@
 | `GET` | `/api/v1/evidence` | `/api/v1/evidence/{id}` | `Viewer` | Listar o consultar metadatos y contenido sanitizado de evidencias. |
 | `GET` | `/api/v1/evidence/{id}/download` | — | `Presenter` | Descargar artefacto de evidencia sanitizado en formato JSON o CSV. |
 | `GET` | `/api/v1/checklist` | — | `Viewer` | Consultar los 10 controles obligatorios del checklist de salida a producción. |
-| `PUT` | `/api/v1/checklist/{id}` | — | `Presenter` | Actualizar el estado de verificación de un control del checklist (`isCompleted`). |
+| `GET` | `/api/v1/checklist/verification-report` | — | `Viewer` | Leer y validar `artifacts/checklist/latest.json`, generado por la rutina reproducible Docker o Local. |
+| `POST` | `/api/v1/checklist/apply-verification` | — | `Presenter` | Aplicar de forma auditable los 10 resultados del reporte; es la operación utilizada por `MOD-10`. |
+| `PUT` | `/api/v1/checklist/{id}` | — | `Presenter` | Endpoint de compatibilidad administrativa. La UI no lo usa para marcado manual. |
+| `GET` | `/api/v1/cloud/secrets/stripe/metadata` | — | `Viewer` | Consultar exclusivamente metadata del secreto ficticio; nunca devuelve el valor. |
+| `POST` | `/api/v1/cloud/secrets/stripe/rotate` | — | `Presenter` | Rotar la versión sintética mediante `CloudEmulator.Api`. |
+| `POST` | `/api/v1/cloud/backups` | — | `Presenter` | Crear un respaldo lógico sanitizado del Control Plane en el servidor remoto simulado. |
+| `GET` | `/api/v1/cloud/backups` | — | `Viewer` | Listar respaldos y hashes SHA-256 almacenados por el emulador. |
+| `POST` | `/api/v1/cloud/backups/{id}/verify` | — | `Presenter` | Verificar integridad, estructura JSON y simulacro de restauración. |
 | `GET` | `/health/live` | — | Público local | Liveness probe del proceso ASP.NET Core. |
 | `GET` | `/health/ready` | — | Público local | Readiness probe (incluye estado de PostgreSQL y subsistema de auditoría). |
 | `SignalR` | `/hubs/events` | — | `Viewer` | Canal en tiempo real para `AuditEventCreated`, `AlertCreated`, `AlertUpdated` y `ScenarioStateChanged`. |
@@ -149,10 +156,10 @@ La respuesta `ScenarioExecutionResponseDto` incluye el bloque `terminalResult` (
   "triggeredRuleId": "SEC-SWAGGER-001",
   "evidenceOrigin": "Real",
   "terminalResult": {
-    "command": "Invoke-WebRequest -Uri \"http://vulnerable-api:8080/swagger/index.html\" -Method GET",
+    "command": "curl.exe -i http://127.0.0.1:5080/demo-plane/vulnerable/swagger/index.html",
     "exitCode": 0,
     "httpStatus": 200,
-    "standardOutput": "PS C:\\Vigilantes> Invoke-WebRequest -Uri \"http://vulnerable-api:8080/swagger/index.html\" -Method GET\nHTTP/1.1 200 OK\n...",
+    "standardOutput": "PS C:\\Vigilantes> curl.exe -i http://127.0.0.1:5080/demo-plane/vulnerable/swagger/index.html\nTarget: http://vulnerable-api:8080/swagger/index.html\nHTTP/1.1 200 OK\n...",
     "standardError": "",
     "durationMs": 14,
     "correlationId": "da071690-cba7-47de-a232-1f9e733d46ca",
@@ -160,3 +167,8 @@ La respuesta `ScenarioExecutionResponseDto` incluye el bloque `terminalResult` (
   }
 }
 ```
+
+### 5.1 Semántica especial de `MOD-05`
+
+- **Modo local sin Docker:** cada `curl.exe` a `5101` o `5102` representa una sola solicitud; el bloque PowerShell `1..6 | ForEach-Object { curl.exe ... }` genera las seis solicitudes reales.
+- **Modo Docker/frontend:** el navegador envía un solo `POST /api/v1/executions`. `BurstHttpScenarioExecutor` procesa ese comando de control y ejecuta seis `GET /demo/rate-limit` reales en la red interna. La salida enumera `Request #1` a `Request #6` y se construye con las respuestas recibidas, no con texto prefabricado.

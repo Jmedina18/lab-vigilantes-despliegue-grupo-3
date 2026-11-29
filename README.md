@@ -21,16 +21,16 @@ Este repositorio implementa una presentación viva tipo **Centro de Operaciones 
 | Control API | ASP.NET Core Web API (`/api/v1`) + OpenAPI 3.1 + RFC 9457 `ProblemDetails` |
 | Tiempo Real | ASP.NET Core SignalR (`/hubs/events`) |
 | Persistencia y Auditoría | PostgreSQL (`Npgsql.EntityFrameworkCore.PostgreSQL`) + Cadena SHA-256 |
-| Contenedores y Aislamiento | Docker Compose (perfiles `vulnerable`/`secure` y redes `internal: true`) |
-| Pruebas y BDD | xUnit (34 pruebas), `WebApplicationFactory`, Gherkin (`features/*.feature`) |
+| Contenedores y Aislamiento | Docker Compose, Nginx TLS y redes `internal: true` |
+| Pruebas y BDD | xUnit, `WebApplicationFactory`, Gherkin (`features/*.feature`) |
 
 ---
 
-## 3. Paso a Paso para Ejecutar las Pruebas Automatizadas
+## 3. Validación Automatizada de Desarrollo
 
-Desde una terminal PowerShell en la raíz del repositorio:
+Estas pruebas validan el código durante el desarrollo y son independientes de la demostración manual con `curl.exe` de la sección 9. La primera restauración de paquetes puede requerir Internet; para la exposición offline se deben utilizar imágenes Docker previamente construidas.
 
-### 3.1 Verificar el entorno y compilar la solución (14 proyectos)
+### 3.1 Verificar el entorno y compilar la solución
 
 ```powershell
 dotnet --version          # Debe mostrar 10.0.404
@@ -38,7 +38,7 @@ dotnet restore
 dotnet build --no-restore # Compila con TreatWarningsAsErrors=true (0 warnings, 0 errors)
 ```
 
-### 3.2 Ejecutar todas las suites de pruebas (34 pruebas en total)
+### 3.2 Ejecutar todas las suites de pruebas
 
 ```powershell
 dotnet test --no-build --logger "console;verbosity=normal"
@@ -65,7 +65,7 @@ dotnet test tests/Architecture.Tests/Architecture.Tests.csproj --no-build
 # 4. Pruebas de Integración (API /api/v1, 10 escenarios Vulnerable vs. Secure, 409 Conflict, 403 RBAC, 503 Fail-Closed)
 dotnet test tests/Integration.Tests/Integration.Tests.csproj --no-build
 
-# 5. Pruebas End-to-End y Validación de Infraestructura (Flujo completo de 14 módulos, Docker Compose y SHA pinning CI/CD)
+# 5. Pruebas End-to-End y Validación de Infraestructura (portada + 14 módulos, Docker Compose y SHA pinning CI/CD)
 dotnet test tests/EndToEnd.Tests/EndToEnd.Tests.csproj --no-build
 ```
 
@@ -81,41 +81,85 @@ dotnet test tests/EndToEnd.Tests/EndToEnd.Tests.csproj --no-build
 
 ---
 
-## 4. Cómo Levantar la Aplicación Interactiva (SOC UI)
+## 4. Cómo levantar la aplicación interactiva (SOC UI)
 
-### Opción A — Ejecución directa con .NET 10 CLI (Modo Local / Offline sin Docker)
+Primero genera la CA local y el certificado TLS. Este paso no requiere OpenSSL ni Internet:
 
-Ideal para desarrollo rápido o si Docker Desktop no está encendido (soporta operación 100% offline y pruebas directas con `curl.exe`):
+```powershell
+./scripts/generate-lab-certificates.ps1
+```
 
-1. **Terminal 1 — Iniciar `Vulnerable.Api` (`http://127.0.0.1:5101`):**
+Si Windows bloquea scripts por `ExecutionPolicy`, no cambies la política global; ejecuta, por ejemplo:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/start-lab.ps1
+```
+
+### Opción A — Procesos .NET locales y pruebas directas con `curl.exe`
+
+Todos los procesos se vinculan exclusivamente a loopback. Abre cinco terminales desde la raíz del repositorio:
+
+1. **Cloud Emulator (`5103`) — Secret Manager y servidor de backup simulado:**
+   ```powershell
+   dotnet run --project labs/CloudEmulator.Api/CloudEmulator.Api.csproj --urls "http://127.0.0.1:5103"
+   ```
+2. **Vulnerable.Api (`5101`):**
    ```powershell
    dotnet run --project labs/Vulnerable.Api/Vulnerable.Api.csproj --urls "http://127.0.0.1:5101"
    ```
-2. **Terminal 2 — Iniciar `Secure.Api` (`http://127.0.0.1:5102`):**
+3. **Secure.Api (`5102`):**
    ```powershell
    dotnet run --project labs/Secure.Api/Secure.Api.csproj --urls "http://127.0.0.1:5102"
    ```
-3. **Terminal 3 — Iniciar `Presentation.Api` (`http://127.0.0.1:5100`):**
+4. **Presentation.Api (`5100`):**
    ```powershell
    dotnet run --project src/Presentation.Api/Presentation.Api.csproj --urls "http://127.0.0.1:5100"
    ```
-4. **Terminal 4 — Iniciar Presentación Blazor SOC (`http://127.0.0.1:5080`):**
+5. **Presentation.Web (`5080` HTTP y `5443` HTTPS):**
    ```powershell
-   dotnet run --project src/Presentation.Web/Presentation.Web.csproj --urls "http://127.0.0.1:5080"
+   $env:ASPNETCORE_Kestrel__Certificates__Default__Path=(Resolve-Path "artifacts/tls/server.pfx")
+   $env:ASPNETCORE_Kestrel__Certificates__Default__Password="SYNTHETIC_TLS_PFX_PASS_FOR_CLASSROOM_ONLY"
+   dotnet run --project src/Presentation.Web/Presentation.Web.csproj --urls "http://127.0.0.1:5080;https://localhost:5443"
    ```
-5. Abrir en el navegador: **`http://127.0.0.1:5080`** (y puedes probar con `curl.exe` directamente contra `127.0.0.1:5101` y `127.0.0.1:5102`, o contra `127.0.0.1:5080/demo-plane/...`).
 
-### Opción B — Ejecución completa en contenedores con Docker Compose (PostgreSQL 17 + Redes Internas)
+Abre `https://localhost:5443`. Para validación no interactiva usa la CA del laboratorio:
 
 ```powershell
-# Levantar Control Plane + PostgreSQL + perfiles del Demo Plane
-./scripts/start-lab.ps1 -IncludeDemoProfiles
+curl.exe --cacert artifacts/tls/ca.crt https://localhost:5443/health/live
+```
 
-# Abrir en navegador: http://127.0.0.1:8080
+Si el `curl.exe` de Windows usa una versión de Schannel que no admite correctamente `--cacert`, usa la verificación equivalente sin instalar la CA:
 
-# Para detener los contenedores:
+```powershell
+dotnet run --project tools/LabTlsVerifier/LabTlsVerifier.csproj -c Release -- https://localhost:5443/health/live artifacts/tls/ca.crt
+```
+
+### Opción B — Docker Compose con Nginx, PostgreSQL y redes internas
+
+```powershell
+./scripts/start-lab.ps1
+
+# HTTP:  http://127.0.0.1:5080
+# HTTPS: https://localhost:5443
+curl.exe --cacert artifacts/tls/ca.crt https://localhost:5443/health/live
+
 ./scripts/stop-lab.ps1
 ```
+
+En Docker, Nginx es el único servicio publicado y solo en loopback (`5080`/`5443`). `Presentation.Api`, PostgreSQL, ambos Demo Plane y `CloudEmulator.Api` permanecen en redes `internal:true`. El emulador usa exclusivamente secretos ficticios y representa un Secret Manager/servidor remoto para fines académicos; no pretende ser una nube real.
+
+### Verificación del checklist y respaldo
+
+```powershell
+# Ejecutar las 10 comprobaciones y generar artifacts/checklist/latest.json
+./scripts/verify-production-checklist.ps1 -Mode Docker
+# o: ./scripts/verify-production-checklist.ps1 -Mode Local
+
+# Crear backup sanitizado y ejecutar simulacro de restauración
+./scripts/backup-control-plane.ps1 -Mode Docker
+```
+
+Luego abre `/checklist` y pulsa **Aplicar reporte verificado**. Los controles no se pueden marcar manualmente.
 
 ---
 
@@ -128,26 +172,26 @@ Al abrir la interfaz web (`http://127.0.0.1:5080`), recorre los módulos en el s
 | **1** | **`MOD-00` Introducción** (`/introduction`) | Contextualización | Revisar objetivos OWASP A05/A06/A09, verificar el badge verde **`● LAB READY`** en la barra superior y activar **📽️ Modo Proyector**. | La UI cambia a formato de exposición y la consola inferior de eventos queda activa. | McHire/Paradox & Asahi |
 | **2** | **`MOD-01` Arquitectura** (`/architecture`) | Frontera Control Plane vs. Demo Plane | Inspeccionar el diagrama interactivo que separa `Presentation.Web` / `Presentation.Api` / `PostgreSQL` de `Vulnerable.Api` / `Secure.Api`. | Confirmar que no existen endpoints de comandos arbitrarios, solo estrategias `IDemoScenario`. | NIST SP 800-218 |
 | **3** | **`MOD-02` Hardening HTTP** (`/hardening`) | `http-error-disclosure` | Pulsar **▶ Ejecutar Vulnerable**, luego **✓ Ejecutar Seguro** (o **⇄ Comparar Antes / Después**). | **Vulnerable:** `HTTP 500` con stack trace `System.InvalidOperationException`, `Database=demo-db` y cabeceras `Server: Kestrel`.<br>**Seguro:** `HTTP 500` `application/problem+json` (RFC 9457) sanitizado + `X-Content-Type-Options: nosniff`. | `SEC-HTTP-001` / `SEC-HTTP-002`<br>*Caso: McHire / Paradox (2025)* |
-| **4** | **`MOD-03` Puertos y Redes Docker** (`/ports`) | `docker-exposed-ports` | Pulsar **⇄ Comparar Antes / Después**. | **Vulnerable:** Detecta puertos internos (`5101`) y PostgreSQL (`5432`) expuestos al host.<br>**Seguro:** Solo `127.0.0.1:8080` expuesto; PostgreSQL y APIs en redes `internal: true`. | `SEC-PORT-001` / `SEC-DB-001`<br>*Caso: Asahi Group (2025–2026)* |
+| **4** | **`MOD-03` Puertos y Redes Docker** (`/ports`) | `docker-exposed-ports` | Pulsar **⇄ Comparar Antes / Después**. | **Vulnerable:** El análisis local identifica una variante insegura que publicaría las APIs y PostgreSQL al host.<br>**Seguro:** Solo `127.0.0.1:5080` está publicado; PostgreSQL y APIs permanecen en redes `internal: true`. | `SEC-PORT-001` / `SEC-DB-001`<br>*Caso: Asahi Group (2025–2026)* |
 | **5** | **`MOD-04` Swagger en Producción** (`/swagger`) | `swagger-exposure` | Pulsar **▶ Ejecutar Vulnerable** y luego **✓ Ejecutar Seguro**. | **Vulnerable:** `HTTP 200 OK` con Swagger UI habilitado en perfil `Production`.<br>**Seguro:** `HTTP 404 Not Found` en runtime productivo conservando el contrato versionado en `docs/openapi.yaml`. | `SEC-SWAGGER-001`<br>*Política OpenAPI Prod* |
 | **6** | **`MOD-05` Rate Limiting** (`/rate-limiting`) | `rate-limiting` | Pulsar **▶ Ejecutar Vulnerable** (Varias veces para probar deduplicación) y luego **✓ Ejecutar Seguro**. | **Vulnerable:** 6 de 6 solicitudes devuelven `200 OK` sin límite.<br>**Seguro:** Solicitudes 1..5 devuelven `200 OK` y la **6.ª solicitud devuelve `429 Too Many Requests`** (`FixedWindowLimiter` 5 req / 10 s). | `SEC-RATE-001`<br>*Entregable Lab 1* |
 | **7** | **`MOD-06` JWT Bearer vs. OAuth 2.0** (`/authentication`) | `jwt-validation` | Pulsar **⇄ Comparar Antes / Después**. | **Vulnerable:** Token sintético con audiencia inválida (`untrusted-external-client`) es aceptado (`200 OK`) por `ValidateAudience=false`.<br>**Seguro:** Rechazado con **`401 Unauthorized`** (`InvalidAudience`) y el token se redacta como `[REDACTED_BEARER_TOKEN]`. | `SEC-AUTH-001`<br>*Caso: PingCAP (Oct 2026) / Lab 1* |
 | **8** | **`MOD-07` Dependencias y SBOM** (`/dependencies`) | `dependency-vulnerability-scan` | Pulsar **⇄ Comparar Antes / Después**. | **Vulnerable:** `Example.Package 1.2.3` (CVSS `8.2` HIGH) bloquea el Security Gate.<br>**Seguro:** `dotnet package list --vulnerable --include-transitive`, Dependency-Check, SBOM SPDX y Trivy en `PASS`. | `SEC-DEP-001`<br>*Casos: Axios & TanStack (2026)* |
-| **9** | **`MOD-08` Gestión de Secretos** (`/secrets`) | `secrets-management` | Pulsar **⇄ Comparar Antes / Después**. | **Vulnerable:** Detecta la clave ficticia `sk_test_FAKE_FOR_CLASSROOM_ONLY` en `appsettings.json` (solo guarda el hash SHA-256 y la redacta como `sk_test_[REDACTED_SECRET]`).<br>**Seguro:** Leída desde `/run/secrets/stripe_key` vía `ISecretProvider`. | `SEC-SECRET-001`<br>*Caso: Cloudflare / Salesloft (2025)* |
+| **9** | **`MOD-08` Gestión de Secretos** (`/secrets`) | `secrets-management` | Pulsar **⇄ Comparar Antes / Después**. | **Vulnerable:** Detecta la clave ficticia en `appsettings.json` y la redacta.<br>**Seguro:** `Secure.Api` autentica su identidad contra `CloudEmulator.Api`, obtiene la versión en runtime y la UI solo recibe metadata (`valueExposed=false`). | `SEC-SECRET-001`<br>*Caso: Cloudflare / Salesloft (2025)* |
 | **10** | **`MOD-09` Pipeline CI/CD** (`/pipeline`) | `cicd-pipeline-gate` | Pulsar **⇄ Comparar Antes / Después**. | **Vulnerable:** Acción de tercero con tag mutable (`@v1`) y sin permisos mínimos.<br>**Seguro:** `permissions: contents: read` + acciones fijadas a commit SHA de 40 caracteres + Security Gate activo. | `SEC-CI-001`<br>*Caso: tj-actions (CVE-2025-30066)* |
 | **11** | **`MOD-11` Auditoría SHA-256 y Fail-Closed** (`/audit`) | `audit-integrity` y simulación de caída de DB | 1. Pulsar **🔍 Verificar Cadena SHA-256**.<br>2. En la barra superior, pulsar **Simular Fallo DB** e intentar ejecutar cualquier escenario.<br>3. Pulsar **Restaurar Auditoría**. | 1. Muestra **`INTEGRIDAD VERIFICADA (VALID)`** con todos los hashes encadenados desde `GENESIS`.<br>2. Al simular fallo de PostgreSQL, el estado pasa a **`AUDIT DEGRADED (FAIL-CLOSED)`** y bloquea toda ejecución mutable (`503`). | `SEC-LOG-001`<br>*OWASP A09:2021* |
 | **12** | **`MOD-12` Centro de Alertas** (`/alerts`) | Deduplicación y Reconocimiento | Revisar las alertas agrupadas (`OccurrenceCount: xN`) y pulsar **✓ Reconocer Alerta** en cada una. | Las alertas pasan de `ACTIVE` a `ACKNOWLEDGED`, registrando `acknowledgedBy: presenter`, hora UTC y un nuevo `AuditEvent`. | Motor Determinista `SEC-*` |
 | **13** | **`MOD-13` Evidencias Sanitizadas** (`/evidence`) | Verificación de Artefactos y Redacción | Inspeccionar los payloads JSON generados, su hash SHA-256 y la etiqueta `REAL (EJECUCIÓN LOCAL)` vs. `SIMULADO (HISTÓRICO)`. | Confirmar que ningún artefacto contiene tokens JWT ni secretos sin redactar (`SensitiveDataRedactor`). | NIST DevSecOps Artifacts |
-| **14** | **`MOD-10` Checklist de Producción** (`/checklist`) | Validación de Cierre (`10/10`) | Marcar los **10 controles obligatorios de salida a producción**. | El indicador cambia de `0/10 PENDIENTE` a **`10/10 PRODUCTION READY`** y cada verificación queda auditada. | Cierre de Exposición |
+| **14** | **`MOD-10` Checklist de Producción** (`/checklist`) | Validación de Cierre (`10/10`) | Ejecutar `verify-production-checklist.ps1` y pulsar **Aplicar reporte verificado**. | Solo un reporte válido con diez resultados `PASS` produce **`10/10 PRODUCTION READY`**; cada aplicación queda auditada. | Cierre de Exposición |
 
 ---
 
 ## 6. Estructura del Repositorio
 
 - `src/` — **Control Plane** (`Presentation.Web`, `Presentation.Api`, `Application`, `Domain`, `Infrastructure`, `Demo.Contracts`).
-- `labs/` — **Demo Plane** (`Vulnerable.Api`, `Secure.Api`, `SyntheticData`).
+- `labs/` — **Demo Plane y servicios simulados offline** (`Vulnerable.Api`, `Secure.Api`, `CloudEmulator.Api`, `SyntheticData`).
 - `tests/` — **5 Suites de Pruebas** (`Domain.Tests`, `Application.Tests`, `Architecture.Tests`, `Integration.Tests`, `EndToEnd.Tests`).
-- `docs/` — **Ingeniería Documental** ([SRS.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/SRS.md), [USE-CASES.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/USE-CASES.md), [ARCHITECTURE.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/ARCHITECTURE.md), [API-DESIGN.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/API-DESIGN.md), [THREAT-MODEL.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/THREAT-MODEL.md), [LOGGING-POLICY.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/LOGGING-POLICY.md), [TEST-PLAN.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/TEST-PLAN.md), [TRACEABILITY-MATRIX.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/TRACEABILITY-MATRIX.md), [EVIDENCE-MATRIX.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/EVIDENCE-MATRIX.md), [RUNBOOK.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/RUNBOOK.md), [PRESENTATION-SCRIPT.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/PRESENTATION-SCRIPT.md), [DEFINITION-OF-DONE.md](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/DEFINITION-OF-DONE.md), [openapi.yaml](file:///c:/Users/Javi/Desktop/Maestria%20Unitec/ARQUITECTURA%20DE%20SISTEMAS%20INFORM%C3%81TICOS%202026Q4/Semana%202/lab-%20vigilantes-despliegue-grupo-3/docs/openapi.yaml), `ADR/ADR-001..004`).
+- `docs/` — **Ingeniería documental**: [índice](docs/README.md), [SRS](docs/SRS.md), [arquitectura](docs/ARCHITECTURE.md), [casos de uso](docs/USE-CASES.md), [plan de pruebas](docs/TEST-PLAN.md), [matriz de evidencias](docs/EVIDENCE-MATRIX.md), [runbook](docs/RUNBOOK.md), [guion](docs/PRESENTATION-SCRIPT.md), [OpenAPI](docs/openapi.yaml) y `ADR-001..005`.
 - `features/` — **9 Especificaciones BDD Gherkin** en español (`hardening`, `swagger`, `ports`, `rate-limiting`, `authentication`, `dependencies`, `secrets`, `audit`, `alerts`).
 - `evidence/` — Fixtures sintéticos y reportes congelados (`nuget-audit.json`, `dependency-check.json`, `sbom.spdx.json`, `trivy-image.json`).
 - `docker/` y `compose.yaml` — Dockerfiles multietapa y topología aislada con PostgreSQL 17.
@@ -182,115 +226,115 @@ La plataforma incluye una **terminal visual interactiva de sólo lectura (`IsEdi
 | **MOD-04** | `HttpScenarioExecutor` | `GET /swagger/index.html` (`200 OK` en `vulnerable-api` vs. `404 Not Found` en `secure-api`) | `REAL (CONTENEDOR INTERNO)` |
 | **MOD-05** | `BurstHttpScenarioExecutor` | 6 solicitudes HTTP reales a `/demo/rate-limit` (`200×6` en `vulnerable-api` vs. `200×5 + 429 Too Many Requests` en `secure-api`) | `REAL (CONTENEDOR INTERNO)` |
 | **MOD-06** | `HttpScenarioExecutor` | Mismo JWT sintético (`aud=untrusted-external-client`) contra `GET /demo/protected` (`200 OK` en `vulnerable-api` vs. `401 Unauthorized` en `secure-api`) | `REAL (CONTENEDOR INTERNO)` |
-| **MOD-07** | `ArtifactInspectionExecutor` | Inspección de reportes locales en `evidence/samples/` (`nuget-audit.json`, `dependency-check.json`, `sbom.spdx.json`, `trivy-image.json`) | `ARTEFACTO LOCAL (FIXTURE)` |
-| **MOD-08** | `HttpScenarioExecutor` | `GET /demo/secret-status` (`appsettings.json` redactado vs. `/run/secrets/stripe_key` vía `ISecretProvider`) | `REAL (CONTENEDOR INTERNO)` |
+| **MOD-07** | `ArtifactInspectionExecutor` | Fixture offline reproducible basada en los reportes versionados de `evidence/samples/`; no consulta NuGet, NVD ni registros externos durante la exposición | `ARTEFACTO LOCAL (FIXTURE)` |
+| **MOD-08** | `HttpScenarioExecutor` | `GET /demo/secret-status` (`appsettings.json` redactado vs. Secret Manager local autenticado, versionado y sin exponer el valor al navegador) | `REAL (CONTENEDOR INTERNO)` |
 | **MOD-09** | `ConfigurationAnalysisExecutor` | Análisis local de `.github/workflows/ci.yml` y `security.yml` (`permissions: contents: read` y SHA pinning de 40 caracteres) | `ARTEFACTO LOCAL (CONFIG ANALYSIS)` |
 | **MOD-11** | `AuditIntegrityExecutor` | Verificación matemática en vivo de PostgreSQL y cadena de hashes SHA-256 desde `GENESIS` | `REAL (CONTENEDOR INTERNO)` |
 
 ---
 
-## 9. Ejecución Manual desde el PowerShell de tu PC (Demostración en Vivo )
+## 9. Pruebas manuales 100% offline con `curl.exe`
 
-Debido a que los contenedores `vulnerable-api`, `secure-api` y `postgres-audit` viven dentro de redes privadas de Docker (`internal: true`, sin puertos expuestos a Windows por seguridad según **MOD-03**), desde el PowerShell de tu PC puedes demostrar la ejecución real de **dos maneras**:
+Estas pruebas no consultan Internet. Utiliza el bloque correspondiente a la forma en que levantaste el laboratorio en la sección 4:
 
-### A. Compilar y ejecutar las 35 pruebas reales con .NET 10 CLI desde tu PowerShell
+- **Opción A — .NET local:** `curl.exe` accede directamente a `5101` (Vulnerable), `5102` (Secure) y `5100` (Control API).
+- **Opción B — Docker Compose:** `curl.exe` accede únicamente al gateway `5080`; la Control API invoca los contenedores mediante las redes privadas de Docker.
 
-Abre PowerShell en la carpeta raíz del proyecto y ejecuta:
+> En Windows PowerShell se utiliza `--%` para que PowerShell no modifique las comillas del JSON. No se utiliza `Invoke-WebRequest`, `Invoke-RestMethod`, una función PowerShell ni `docker compose exec` para ejecutar las pruebas.
+
+### 9.1 Opción A — Pruebas directas con los procesos .NET locales
+
+Ejecuta estos comandos después de iniciar las cinco terminales de la opción A. Las respuestas provienen directamente de los servicios locales:
 
 ```powershell
-# 1. Restaurar paquetes y compilar sin warnings ni errores
-dotnet restore
-dotnet build --no-restore
+# Salud de Vulnerable.Api, Secure.Api y Control API
+curl.exe -i http://127.0.0.1:5101/health/live
+curl.exe -i http://127.0.0.1:5102/health/live
+curl.exe -i http://127.0.0.1:5100/health/ready
 
-# 2. Ejecutar las 35 pruebas automatizadas (levanta servidores reales en memoria para Vulnerable.Api, Secure.Api y ControlPlane)
-dotnet test --no-build --logger "console;verbosity=normal"
+# MOD-02 — Error y cabeceras
+curl.exe -i http://127.0.0.1:5101/demo/error
+curl.exe -i http://127.0.0.1:5102/demo/error
 
-# 3. O probar individualmente la comparación HTTP real entre Vulnerable.Api y Secure.Api (Errores 500, Cabeceras, Swagger 200 vs 404, Rate Limit y JWT 200 vs 401):
-dotnet test tests/Integration.Tests/Integration.Tests.csproj --no-build --filter "FullyQualifiedName~DemoPlaneServices_VulnerableVsSecure"
+# MOD-04 — Swagger en Production
+curl.exe -i http://127.0.0.1:5101/swagger/index.html
+curl.exe -i http://127.0.0.1:5102/swagger/index.html
 
-# 4. O probar individualmente un escenario específico en el Orquestador (ejemplo: secrets-management, rate-limiting, swagger-exposure):
-dotnet test tests/Integration.Tests/Integration.Tests.csproj --no-build --filter "FullyQualifiedName~Orchestrator_ExecutesAll10Scenarios"
+# MOD-05 — Cada bloque ejecuta 6 solicitudes HTTP reales consecutivas
+1..6 | ForEach-Object { Write-Host "`n--- Vulnerable $_/6 ---"; curl.exe -i http://127.0.0.1:5101/demo/rate-limit }
+1..6 | ForEach-Object { Write-Host "`n--- Secure $_/6 ---"; curl.exe -i http://127.0.0.1:5102/demo/rate-limit }
+
+# MOD-08 — Origen del secreto sintético y metadata del Secret Manager
+curl.exe -i http://127.0.0.1:5101/demo/secret-status
+curl.exe -i http://127.0.0.1:5102/demo/secret-status
+curl.exe -i -H "X-Lab-Service-Identity: SYNTHETIC_CLOUD_EMULATOR_IDENTITY_FOR_CLASSROOM_ONLY" http://127.0.0.1:5103/v1/secrets/stripe-key/metadata
 ```
 
-### B. Ejecutar en vivo cada módulo desde tu PowerShell contra los contenedores Docker levantados (`http://127.0.0.1:5080`)
+Para JWT y los escenarios de configuración, artefactos y auditoría utiliza los mismos `POST /api/v1/executions` de la sección 9.3, sustituyendo `http://127.0.0.1:5080` por `http://127.0.0.1:5100`.
 
-Con `docker compose up -d` corriendo, el gateway `http://127.0.0.1:5080` encamina `/api/v1/*` hacia `Presentation.Api` dentro de la red interna de Docker. Copia y pega cualquiera de estos bloques en el **PowerShell de tu PC** para ver la salida real de los contenedores en tu consola:
+### 9.2 Opción B — Verificar el gateway y el catálogo de Docker
+
+En Docker ningún servicio interno publica sus puertos al host. El gateway `5080` recibe el `curl` y la Control API realiza la invocación interna correspondiente.
 
 ```powershell
-# Función auxiliar para invocar cualquier escenario en vivo desde el PowerShell de tu PC y ver su salida real:
-function Invoke-LabScenario ([string]$ScenarioId, [string]$Mode) {
-    $body = @{ scenarioId = $ScenarioId; mode = $Mode; presentationSessionId = [guid]::NewGuid() } | ConvertTo-Json
-    $res = Invoke-RestMethod -Uri "http://127.0.0.1:5080/api/v1/executions" -Method POST -ContentType "application/json" -Body $body
-    Write-Host "`n=== [$ScenarioId | $Mode] (HTTP: $($res.httpStatusObserved) | Origen: $($res.evidenceOrigin) | Regla: $($res.triggeredRuleId)) ===" -ForegroundColor Cyan
-    Write-Host $res.terminalResult.standardOutput
-    if ($res.terminalResult.standardError) { Write-Host $res.terminalResult.standardError -ForegroundColor Red }
-}
-
-# MOD-02: Hardening HTTP (Stack Trace + Server Kestrel vs. RFC 9457 ProblemDetails + nosniff)
-Invoke-LabScenario "http-error-disclosure" "Vulnerable"
-Invoke-LabScenario "http-error-disclosure" "Secure"
-
-# MOD-03: Puertos y Redes Docker (Puertos 5101/5432 expuestos vs. redes internal:true)
-Invoke-LabScenario "docker-exposed-ports" "Vulnerable"
-Invoke-LabScenario "docker-exposed-ports" "Secure"
-
-# MOD-04: Swagger UI en Producción (HTTP 200 OK vs. HTTP 404 Not Found)
-Invoke-LabScenario "swagger-exposure" "Vulnerable"
-Invoke-LabScenario "swagger-exposure" "Secure"
-
-# MOD-05: Rate Limiting (Ráfaga de 6 peticiones reales: 200x6 vs. 200x5 + 429 Too Many Requests)
-Invoke-LabScenario "rate-limiting" "Vulnerable"
-Invoke-LabScenario "rate-limiting" "Secure"
-
-# MOD-06: Autenticación JWT Bearer (Mismo token aud=untrusted-external-client: 200 OK vs. 401 Unauthorized)
-Invoke-LabScenario "jwt-validation" "Vulnerable"
-Invoke-LabScenario "jwt-validation" "Secure"
-
-# MOD-07: Dependencias, SBOM y Supply Chain (CVSS 8.2 HIGH vs. 0 vulnerables + SPDX 2.3)
-Invoke-LabScenario "dependency-vulnerability-scan" "Vulnerable"
-Invoke-LabScenario "dependency-vulnerability-scan" "Secure"
-
-# MOD-08: Gestión de Secretos (appsettings.json redactado vs. /run/secrets/stripe_key + ISecretProvider)
-Invoke-LabScenario "secrets-management" "Vulnerable"
-Invoke-LabScenario "secrets-management" "Secure"
-
-# MOD-09: Pipeline CI/CD y Security Gates (Tag mutable @v1 vs. SHA Pinning 40 chars + contents:read)
-Invoke-LabScenario "cicd-pipeline-gate" "Vulnerable"
-Invoke-LabScenario "cicd-pipeline-gate" "Secure"
-
-# MOD-11: Integridad Criptográfica SHA-256 en PostgreSQL
-Invoke-LabScenario "audit-integrity" "Vulnerable"
-Invoke-LabScenario "audit-integrity" "Secure"
+curl.exe -i http://127.0.0.1:5080/health/live
+curl.exe -i http://127.0.0.1:5080/api/v1/scenarios
 ```
 
-### C. Probar todos los escenarios directamente con `curl.exe` (Funciona tanto con Docker Compose como en Modo Local/Offline)
+### 9.3 Opción B — Ejecutar los escenarios Vulnerable y Secure
 
-En Windows PowerShell (usando `curl.exe -i` para ver cabeceras HTTP y cuerpo real):
+Cada respuesta incluye `httpStatusObserved`, `evidenceOrigin`, `terminalResult`, `correlationId` y la regla de seguridad disparada. La sesión utilizada es sintética y local.
 
 ```powershell
-# 1. MOD-02: Errores HTTP 500 y Cabeceras (Stack Trace + X-Powered-By vs. RFC 9457 ProblemDetails + nosniff)
-curl.exe -i http://127.0.0.1:5080/demo-plane/vulnerable/demo/error
-curl.exe -i http://127.0.0.1:5080/demo-plane/secure/demo/error
+# MOD-02 — Error HTTP: Stack Trace vs. RFC 9457 ProblemDetails
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"http-error-disclosure\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"http-error-disclosure\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
 
-# 2. MOD-04: Swagger UI y Documento OpenAPI 3.1 en Producción (200 OK vs. 404 Not Found)
-curl.exe -i http://127.0.0.1:5080/demo-plane/vulnerable/swagger/index.html
-curl.exe -i http://127.0.0.1:5080/demo-plane/vulnerable/openapi/v1.json
-curl.exe -i http://127.0.0.1:5080/demo-plane/secure/swagger/index.html
-curl.exe -i http://127.0.0.1:5080/demo-plane/secure/openapi/v1.json
+# MOD-02 — Cabeceras divulgativas vs. cabeceras endurecidas
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"http-security-headers\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"http-security-headers\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
 
-# 3. MOD-05: Rate Limiting (6 peticiones seguidas con curl.exe: 200x6 en Vulnerable vs. 200x5 + 429 en Secure)
-1..6 | ForEach-Object { Write-Host "--- Petición $_ (Vulnerable) ---"; curl.exe -s -o NUL -w "HTTP Status: %{http_code}`n" http://127.0.0.1:5080/demo-plane/vulnerable/demo/rate-limit }
-1..6 | ForEach-Object { Write-Host "--- Petición $_ (Secure) ---"; curl.exe -i http://127.0.0.1:5080/demo-plane/secure/demo/rate-limit }
+# MOD-03 — Topología Docker y aislamiento de puertos
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"docker-exposed-ports\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"docker-exposed-ports\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
 
-# 4. MOD-06: Autenticación JWT Bearer con audiencia externa no confiable (200 OK vs. 401 Unauthorized)
-curl.exe -i http://127.0.0.1:5080/demo-plane/vulnerable/demo/protected
-curl.exe -i http://127.0.0.1:5080/demo-plane/secure/demo/protected
+# MOD-04 — Swagger en Production: HTTP 200 vs. HTTP 404
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"swagger-exposure\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"swagger-exposure\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
 
-# 5. MOD-08: Gestión de Secretos (appsettings.json vs. /run/secrets/stripe_key + ISecretProvider)
-curl.exe -i http://127.0.0.1:5080/demo-plane/vulnerable/demo/secret-status
-curl.exe -i http://127.0.0.1:5080/demo-plane/secure/demo/secret-status
+# MOD-05 — Cada POST ordena al BurstHttpScenarioExecutor enviar 6 GET reales al contenedor seleccionado
+# Vulnerable: 200 x 6. Secure: 200 x 5 + 429 en la sexta solicitud.
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"rate-limiting\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"rate-limiting\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
 
-# 6. MOD-11: Verificación en vivo de la cadena de hashes SHA-256 en PostgreSQL
+# MOD-06 — JWT sintético con audiencia inválida: HTTP 200 vs. HTTP 401
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"jwt-validation\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"jwt-validation\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
+
+# MOD-07 — Dependencias y SBOM mediante fixture offline reproducible
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"dependency-vulnerability-scan\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"dependency-vulnerability-scan\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
+
+# MOD-08 — Secreto en configuración vs. Secret Manager local
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"secrets-management\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"secrets-management\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
+
+# MOD-09 — Tag mutable y permisos débiles vs. SHA pinning y mínimo privilegio
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"cicd-pipeline-gate\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"cicd-pipeline-gate\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
+
+# MOD-11 — Copia alterada vs. cadena SHA-256 válida desde GENESIS
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"audit-integrity\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"audit-integrity\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
+```
+
+### 9.4 Opción B — Consultar la evidencia generada
+
+```powershell
 curl.exe -i http://127.0.0.1:5080/api/v1/audit/integrity
+curl.exe -i http://127.0.0.1:5080/api/v1/audit/events
+curl.exe -i http://127.0.0.1:5080/api/v1/alerts
+curl.exe -i http://127.0.0.1:5080/api/v1/evidence
 ```
-*(Nota: Si estás en **Modo Local sin Docker — Opción A**, también puedes apuntar `curl.exe -i` directamente a `http://127.0.0.1:5101/demo/error` para `Vulnerable.Api` y `http://127.0.0.1:5102/demo/error` para `Secure.Api`).*
+
+En la opción B, `curl.exe` nunca accede directamente a los contenedores internos. La única superficie publicada es Nginx en `127.0.0.1:5080` (HTTP) y `127.0.0.1:5443` (HTTPS); `Presentation.Api` ejecuta la estrategia registrada y devuelve salida sanitizada. No se utiliza `docker compose exec`.

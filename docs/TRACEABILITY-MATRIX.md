@@ -19,7 +19,7 @@ Esta matriz vincula formalmente cada **Requisito Funcional (RF)** con los **Requ
 | **RF-13** (Exportar evidencias sanitizadas) | RNF-01, RNF-11, RNF-12 | UC-08 | `MOD-13` | `audit.feature`, `secrets.feature` | `GET /api/v1/evidence`, `GET /api/v1/evidence/{id}/download` | — | T-018, T-023 | EV-14 |
 | **RF-14** (Reiniciar escenarios y laboratorio) | RNF-06, RNF-14 | UC-09 | Todos | `audit.feature` | `POST /api/v1/lab/reset` | — | T-019, T-022 | EV-15 |
 | **RF-15** (Mostrar casos reales documentados) | RNF-10, RNF-11 | UC-02 | `MOD-02`..`MOD-09` | `dependencies.feature`, `secrets.feature` | `GET /api/v1/modules` | — | T-002, T-020 | EV-02 |
-| **RF-16** (Gestionar checklist de 10 controles de producción) | RNF-04, RNF-10 | UC-10 | `MOD-10` | `audit.feature` | `GET /api/v1/checklist`, `PUT /api/v1/checklist/{id}` | — | T-025 | EV-16 |
+| **RF-16** (Gestionar checklist de 10 controles de producción) | RNF-04, RNF-10 | UC-10 | `MOD-10` | `audit.feature` | `GET /api/v1/checklist/verification-report`, `POST /api/v1/checklist/apply-verification` | — | T-025 | EV-16, EV-17, EV-18 |
 | **RF-17** (Consultar salud, puertos Docker y modo offline) | RNF-02, RNF-06, RNF-07, RNF-11 | UC-01, UC-12 | `MOD-01`, `MOD-03` | `ports.feature` | `GET /health/live`, `GET /health/ready` | `SEC-PORT-001`, `SEC-DB-001`, `SEC-LOG-001` | T-013, T-020, T-021 | EV-05, EV-12 |
 | **RF-18** (Activar modo presentación / proyector) | RNF-03, RNF-10, RNF-15 | UC-02 | Todos | `hardening.feature` | UI `PresentationLayout` | — | T-002, T-025 | EV-01 |
 
