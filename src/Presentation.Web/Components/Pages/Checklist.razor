@@ -62,8 +62,8 @@
             @foreach (var item in State.GetChecklist())
             {
                 var result = State.LastChecklistVerificationReport?.Controls.FirstOrDefault(control => control.Id == item.Id);
-                var status = result is not null ? (result.Passed ? "PASS" : "FAIL") : (item.IsCompleted ? "PASS" : "PENDIENTE");
-                <div class="soc-checklist-row @(item.IsCompleted ? "row-completed" : "")">
+                var status = result is null ? "PENDIENTE" : (result.Passed ? "PASS" : "FAIL");
+                <div class="soc-checklist-row @(result?.Passed == true ? "row-completed" : "")">
                     <span class="soc-check-status status-@status.ToLowerInvariant()">@status</span>
                     <span class="soc-check-num">#@item.Id</span>
                     <div class="soc-check-content">
@@ -73,8 +73,9 @@
                         @if (result is not null)
                         {
                             <span class="soc-check-evidence"><strong>Resultado:</strong> @(result.Passed ? "PASS" : "FAIL") · @result.Evidence</span>
-                            <code>@result.Command</code>
                         }
+                        <span class="soc-check-evidence"><strong>Comando de verificación:</strong></span>
+                        <code>@(result?.Command ?? CommandFor(item.Id))</code>
                     </div>
                 </div>
             }
@@ -83,7 +84,7 @@
 </div>
 
 @code {
-    private int CompletedCount => State.GetChecklist().Count(c => c.IsCompleted);
+    private int CompletedCount => State.VerifiedChecklistCount;
     private bool _isApplying;
     private bool _hasError;
     private string? _statusMessage;
@@ -101,6 +102,21 @@
         9 => "Backup lógico sanitizado con JSON y SHA-256 verificados.",
         10 => "Cadena de auditoría íntegra, escenarios y evidencias disponibles.",
         _ => "Artefacto verificable asociado al control."
+    };
+
+    private static string CommandFor(int id) => id switch
+    {
+        1 => "curl.exe -i http://127.0.0.1:5101/demo/error; curl.exe -i http://127.0.0.1:5102/demo/error",
+        2 => "Get-NetTCPConnection -State Listen | Where-Object LocalPort -in 5080,5100,5101,5102,5103,5443",
+        3 => "dotnet run --project tools/LabTlsVerifier/LabTlsVerifier.csproj -c Release --no-restore -- https://localhost:5443/health/live artifacts/tls/ca.crt",
+        4 => "curl.exe -i http://127.0.0.1:5101/swagger/index.html; curl.exe -i http://127.0.0.1:5102/swagger/index.html",
+        5 => "dotnet restore VigilantesDelDespliegue.slnx; dotnet package list --vulnerable --include-transitive --no-restore",
+        6 => "Get-Content evidence/samples/sbom.spdx.json; Get-Content evidence/samples/trivy-image.json",
+        7 => "curl.exe http://127.0.0.1:5100/api/v1/cloud/secrets/stripe/metadata",
+        8 => "dotnet build VigilantesDelDespliegue.slnx -c Release --no-restore; dotnet test VigilantesDelDespliegue.slnx -c Release --no-build --no-restore",
+        9 => "./scripts/backup-control-plane.ps1 -Mode Local",
+        10 => "curl.exe http://127.0.0.1:5100/api/v1/audit/integrity",
+        _ => "./scripts/verify-production-checklist.ps1 -Mode Local"
     };
 
     private async Task ApplyVerification()

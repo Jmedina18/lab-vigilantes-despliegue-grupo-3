@@ -1,4 +1,4 @@
-﻿param(
+param(
     [ValidateSet("Docker", "Local")]
     [string]$Mode = "Docker"
 )

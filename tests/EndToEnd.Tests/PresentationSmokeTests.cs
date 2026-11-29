@@ -86,7 +86,7 @@ public sealed class SystemValidationEndToEndTests
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => state.ExecuteModuleScenarioAsync(scenarioModules[0], "Vulnerable"));
 
-        state.ResetLab();
+        await state.ResetLabAsync();
         Assert.False(state.IsAuditDegraded);
     }
 

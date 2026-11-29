@@ -44,13 +44,21 @@
                     @onclick="() => State.SetAuditDegradedMode(!State.IsAuditDegraded)">
                 @(State.IsAuditDegraded ? "Restaurar Auditoría" : "Simular Fallo DB")
             </button>
-            <button type="button" class="soc-btn soc-btn-neutral" @onclick="State.ResetLab">↺ Reiniciar Lab</button>
+            <button type="button"
+                    class="soc-btn @(_resetError is null ? "soc-btn-neutral" : "soc-btn-vuln")"
+                    disabled="@_isResetting"
+                    title="@(_resetError ?? "Borra ejecuciones, auditoría y estados aplicados del checklist")"
+                    @onclick="ResetLab">
+                @(_isResetting ? "Reiniciando..." : _resetError is null ? "↺ Reiniciar Lab" : "Error al reiniciar")
+            </button>
         }
     </div>
 </header>
 
 @code {
-    private int CompletedChecklist => State.GetChecklist().Count(c => c.IsCompleted);
+    private int CompletedChecklist => State.VerifiedChecklistCount;
+    private bool _isResetting;
+    private string? _resetError;
 
     protected override void OnInitialized()
     {
@@ -74,6 +82,24 @@
         if (idx >= 0 && idx < modules.Count - 1)
         {
             Nav.NavigateTo(modules[idx + 1].Route);
+        }
+    }
+
+    private async Task ResetLab()
+    {
+        _isResetting = true;
+        _resetError = null;
+        try
+        {
+            await State.ResetLabAsync();
+        }
+        catch (Exception ex)
+        {
+            _resetError = ex.Message;
+        }
+        finally
+        {
+            _isResetting = false;
         }
     }
 

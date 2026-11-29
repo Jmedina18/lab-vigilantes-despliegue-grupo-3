@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Application.Contracts;
 using Demo.Contracts;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Presentation.Api;
 
@@ -48,5 +49,31 @@ public sealed class PresentationEndpointsIntegrationTests : IClassFixture<WebApp
 
         var resetResp = await client.PostAsJsonAsync("/api/v1/lab/reset", new ResetLabRequestDto(null, "presenter"));
         Assert.Equal(HttpStatusCode.OK, resetResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task ApplyChecklist_WhenReportIsMissing_ClearsPreviouslyAppliedControls()
+    {
+        using var factory = _factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) =>
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["ChecklistVerification:ReportPath"] = "artifacts/checklist/does-not-exist.json"
+                })));
+        using var client = factory.CreateClient();
+        var auditStore = factory.Services.GetRequiredService<IAuditStore>();
+        await auditStore.ResetAsync();
+
+        var update = await client.PutAsJsonAsync(
+            "/api/v1/checklist/1",
+            new UpdateChecklistItemRequestDto(true, "presenter"));
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+        var apply = await client.PostAsync("/api/v1/checklist/apply-verification", null);
+        Assert.Equal(HttpStatusCode.NotFound, apply.StatusCode);
+
+        var checklist = await client.GetFromJsonAsync<List<ChecklistItemDto>>("/api/v1/checklist");
+        Assert.NotNull(checklist);
+        Assert.All(checklist, control => Assert.False(control.IsCompleted));
     }
 }

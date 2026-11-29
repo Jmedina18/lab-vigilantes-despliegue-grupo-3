@@ -468,6 +468,17 @@ app.MapPost("/api/v1/checklist/apply-verification", async (
     var report = await ReadChecklistVerificationReportAsync(configuration, hostEnvironment, ct);
     if (report is null)
     {
+        foreach (var controlId in Enumerable.Range(1, 10))
+        {
+            await auditPipeline.UpdateChecklistItemAsync(
+                controlId,
+                false,
+                "verificador-sin-reporte",
+                Guid.Empty,
+                GetCorrelationId(httpContext),
+                ct);
+        }
+
         return Results.Problem(
             title: "No existe un reporte de verificación.",
             detail: $"Ejecute scripts/verify-production-checklist.ps1 antes de aplicar el checklist. Ruta buscada: {reportPath}",

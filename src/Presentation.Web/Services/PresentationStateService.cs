@@ -19,6 +19,8 @@ public sealed class PresentationStateService
     public bool IsControlPlaneConnected { get; private set; }
     public string ActiveModuleCode { get; private set; } = "GRUPO-3";
     public ChecklistVerificationReportDto? LastChecklistVerificationReport { get; private set; }
+    public int VerifiedChecklistCount =>
+        LastChecklistVerificationReport?.Controls.Count(control => control.Passed) ?? 0;
 
     public event Action? OnStateChanged;
 
@@ -256,20 +258,8 @@ public sealed class PresentationStateService
             throw new InvalidOperationException("No se puede aplicar el reporte mientras la auditoría está degradada.");
         }
 
+        LastChecklistVerificationReport = null;
         var client = _httpClientFactory.CreateClient("ControlPlaneApi");
-        using var reportResponse = await client.GetAsync(
-            "/api/v1/checklist/verification-report",
-            cancellationToken);
-        if (!reportResponse.IsSuccessStatusCode)
-        {
-            var body = await reportResponse.Content.ReadAsStringAsync(cancellationToken);
-            throw new InvalidOperationException(
-                $"No fue posible leer artifacts/checklist/latest.json: HTTP {(int)reportResponse.StatusCode}. {body}");
-        }
-
-        LastChecklistVerificationReport = await reportResponse.Content.ReadFromJsonAsync<ChecklistVerificationReportDto>(
-            cancellationToken: cancellationToken)
-            ?? throw new InvalidOperationException("La API devolvió un reporte de checklist vacío.");
 
         using var response = await client.PostAsync(
             "/api/v1/checklist/apply-verification",
@@ -278,6 +268,8 @@ public sealed class PresentationStateService
         if (!response.IsSuccessStatusCode)
         {
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            SeedDefaultChecklist();
+            NotifyStateChanged();
             throw new InvalidOperationException(
                 $"No fue posible aplicar el reporte: HTTP {(int)response.StatusCode}. {body}");
         }
@@ -288,6 +280,16 @@ public sealed class PresentationStateService
 
         _cachedChecklist.Clear();
         _cachedChecklist.AddRange(result.Checklist);
+
+        using var reportResponse = await client.GetAsync(
+            "/api/v1/checklist/verification-report",
+            cancellationToken);
+        if (reportResponse.IsSuccessStatusCode)
+        {
+            LastChecklistVerificationReport = await reportResponse.Content.ReadFromJsonAsync<ChecklistVerificationReportDto>(
+                cancellationToken: cancellationToken);
+        }
+
         NotifyStateChanged();
         return result;
     }
@@ -339,9 +341,10 @@ public sealed class PresentationStateService
         return report ?? throw new InvalidOperationException("La API no devolvió el reporte de integridad.");
     }
 
-    public void ResetLab()
+    public async Task ResetLabAsync(CancellationToken cancellationToken = default)
     {
         IsAuditDegraded = false;
+        LastChecklistVerificationReport = null;
         _lastVulnerableRuns.Clear();
         _lastSecureRuns.Clear();
         _cachedEvents.Clear();
@@ -350,13 +353,20 @@ public sealed class PresentationStateService
         SeedDefaultChecklist();
         NotifyStateChanged();
 
-        _ = Task.Run(async () =>
+        var client = _httpClientFactory.CreateClient("ControlPlaneApi");
+        using var response = await client.PostAsJsonAsync(
+            "/api/v1/lab/reset",
+            new ResetLabRequestDto(null, "presenter"),
+            cancellationToken);
+        if (!response.IsSuccessStatusCode)
         {
-            var client = _httpClientFactory.CreateClient("ControlPlaneApi");
-            await client.PostAsJsonAsync("/api/v1/lab/reset", new ResetLabRequestDto(null, "presenter"));
-            await RefreshFromControlApiAsync();
-            NotifyStateChanged();
-        });
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            throw new InvalidOperationException(
+                $"No fue posible reiniciar el laboratorio: HTTP {(int)response.StatusCode}. {body}");
+        }
+
+        await RefreshFromControlApiAsync(cancellationToken);
+        NotifyStateChanged();
     }
 
     private void SeedDefaultChecklist()
