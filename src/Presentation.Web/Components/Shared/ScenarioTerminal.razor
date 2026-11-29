@@ -166,11 +166,11 @@ Conectando desde Presentation.Api hacia el contenedor interno (@Mode)...</pre>
                 annotation = "⚠ VULNERABILIDAD: Ausencia de Rate Limiting (6/6 aceptadas sin 429)";
                 return true;
             }
-            if (trimmed.Contains("ValidateAudience=false", StringComparison.OrdinalIgnoreCase) ||
+            if (trimmed.Contains("authorizationCheck\":\"SKIPPED", StringComparison.OrdinalIgnoreCase) ||
                 (string.Equals(scenarioId, "jwt-validation", StringComparison.OrdinalIgnoreCase) &&
-                 trimmed.StartsWith("HTTP/1.1 200", StringComparison.OrdinalIgnoreCase)))
+                 trimmed.StartsWith("HTTP/1.1 201", StringComparison.OrdinalIgnoreCase)))
             {
-                annotation = "⚠ CRÍTICO: JWT con audiencia externa no confiable aceptado (200 OK)";
+                annotation = "⚠ CRÍTICO: Customer sin scope giftcards.purchase completó la compra (201 Created)";
                 return true;
             }
             if (trimmed.Contains("VIOLATION", StringComparison.OrdinalIgnoreCase) ||
@@ -224,10 +224,10 @@ Conectando desde Presentation.Api hacia el contenedor interno (@Mode)...</pre>
                 return true;
             }
             if (string.Equals(scenarioId, "jwt-validation", StringComparison.OrdinalIgnoreCase) &&
-                (trimmed.StartsWith("HTTP/1.1 401", StringComparison.OrdinalIgnoreCase) ||
-                 trimmed.Contains("Token JWT rechazado por validación estricta", StringComparison.OrdinalIgnoreCase)))
+                (trimmed.StartsWith("HTTP/1.1 403", StringComparison.OrdinalIgnoreCase) ||
+                 trimmed.Contains("MissingRequiredScope", StringComparison.OrdinalIgnoreCase)))
             {
-                annotation = "✓ MITIGACIÓN: Token con audiencia inválida rechazado (HTTP 401 Unauthorized)";
+                annotation = "✓ MITIGACIÓN: Compra bloqueada por falta de privilegio (HTTP 403 Forbidden)";
                 return true;
             }
             if (trimmed.Contains(": True", StringComparison.OrdinalIgnoreCase) ||

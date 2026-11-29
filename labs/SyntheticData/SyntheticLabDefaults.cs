@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 
 namespace SyntheticData;
 
@@ -10,6 +11,7 @@ public static class SyntheticLabDefaults
     public const string SyntheticJwtValidAudience = "vigilantes-control-api";
     public const string SyntheticJwtInvalidAudience = "untrusted-external-client";
     public const string SyntheticSigningSecret = "SYNTHETIC_JWT_SIGNING_KEY_32_CHARS_MIN_FOR_LAB_ONLY";
+    public const string GiftCardPurchaseScope = "giftcards.purchase";
 
     public static string CreateSyntheticJwt(string issuer, string audience, bool expired = false, bool invalidSignature = false)
     {
@@ -81,6 +83,32 @@ public static class SyntheticLabDefaults
         }
 
         return (true, "Valid");
+    }
+
+    public static bool HasSyntheticClaim(string token, string claimName, string expectedValue)
+    {
+        var parts = token.Split('.');
+        if (parts.Length != 3)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var payload = JsonDocument.Parse(Base64UrlDecode(parts[1]));
+            if (!payload.RootElement.TryGetProperty(claimName, out var claim) || claim.ValueKind != JsonValueKind.String)
+            {
+                return false;
+            }
+
+            return claim.GetString()?
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Contains(expectedValue, StringComparer.Ordinal) == true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private static string Base64UrlEncode(byte[] input) =>

@@ -53,25 +53,30 @@
 
     <div class="soc-card">
         <h2 class="soc-card-title">3. Controles y evidencia requerida</h2>
+        <p class="soc-source-note">
+            Estado de solo lectura: <strong>PASS</strong> y <strong>FAIL</strong> provienen de
+            <code>artifacts/checklist/latest.json</code>. Para actualizarlo, ejecuta la rutina de la sección 2
+            y pulsa <strong>Aplicar reporte verificado</strong>.
+        </p>
         <div class="soc-checklist-list">
             @foreach (var item in State.GetChecklist())
             {
-                <label class="soc-checklist-row @(item.IsCompleted ? "row-completed" : "")">
-                    <input type="checkbox"
-                           checked="@item.IsCompleted"
-                           disabled />
+                var result = State.LastChecklistVerificationReport?.Controls.FirstOrDefault(control => control.Id == item.Id);
+                var status = result is not null ? (result.Passed ? "PASS" : "FAIL") : (item.IsCompleted ? "PASS" : "PENDIENTE");
+                <div class="soc-checklist-row @(item.IsCompleted ? "row-completed" : "")">
+                    <span class="soc-check-status status-@status.ToLowerInvariant()">@status</span>
                     <span class="soc-check-num">#@item.Id</span>
                     <div class="soc-check-content">
                         <strong>@item.Title</strong>
                         <span>Categoría: @item.Category @(item.VerifiedAtUtc is not null ? $"· Verificado por {item.VerifiedBy} ({item.VerifiedAtUtc:HH:mm:ss} UTC)" : "")</span>
                         <span class="soc-check-evidence"><strong>Evidencia esperada:</strong> @EvidenceFor(item.Id)</span>
-                        @if (State.LastChecklistVerificationReport?.Controls.FirstOrDefault(control => control.Id == item.Id) is { } result)
+                        @if (result is not null)
                         {
                             <span class="soc-check-evidence"><strong>Resultado:</strong> @(result.Passed ? "PASS" : "FAIL") · @result.Evidence</span>
                             <code>@result.Command</code>
                         }
                     </div>
-                </label>
+                </div>
             }
         </div>
     </div>

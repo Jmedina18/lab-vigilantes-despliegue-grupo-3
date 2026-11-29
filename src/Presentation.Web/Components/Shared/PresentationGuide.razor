@@ -97,12 +97,12 @@
             "Ráfaga local de seis observaciones; nunca es una prueba de carga contra terceros."),
 
         "MOD-06" => new(true,
-            "¿Por qué un JWT firmado todavía puede ser inválido para esta API?",
-            "JWT describe el formato del token; OAuth 2.0 y OIDC describen cómo se obtiene. La API receptora debe comprobar firma, issuer, audience y expiración antes de confiar en sus claims.",
+            "¿Por qué un JWT válido no permite ejecutar cualquier operación?",
+            "La autenticación confirma la identidad; la autorización limita sus acciones. El Customer de prueba tiene scope catalog.read, pero la compra de tarjetas de regalo exige giftcards.purchase.",
             CommandPair(module),
-            "Token con audience=untrusted-client\nHTTP 401 Unauthorized\nreason=InvalidAudience\nlog=[REDACTED_BEARER_TOKEN]",
-            "Una firma válida solo confirma quién emitió el token. La audiencia confirma que fue emitido para esta API; por eso desactivar ValidateAudience rompe la frontera de confianza.",
-            "Token sintético del laboratorio. Nunca se muestra ni persiste un token real."),
+            "Vulnerable: HTTP 201 / autorización omitida\nSeguro: HTTP 403 / MissingRequiredScope\nPago seguro: no procesado",
+            "Comprobar solamente la firma del JWT evita la falsificación, pero no la escalada funcional. Cada endpoint sensible debe validar roles o scopes antes de ejecutar lógica de negocio.",
+            "Token, comprador, tarjeta y Stripe son sintéticos y permanecen dentro del laboratorio offline."),
 
         "MOD-07" => new(true,
             "¿Cómo decide el pipeline si una dependencia puede llegar a producción?",

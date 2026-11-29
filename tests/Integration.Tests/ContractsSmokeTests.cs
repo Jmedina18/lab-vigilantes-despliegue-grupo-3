@@ -136,6 +136,42 @@ public sealed class AuditAndAlertsIntegrationTests : IClassFixture<WebApplicatio
     }
 
     [Fact]
+    public async Task AuditTamperDemo_RequiresConfirmation_AndAltersStoredChain()
+    {
+        using var client = _factory.CreateClient();
+        var auditStore = _factory.Services.GetRequiredService<IAuditStore>();
+        await auditStore.ResetAsync();
+
+        var createResponse = await client.PostAsJsonAsync("/api/v1/audit/events", new RecordAuditEventRequestDto(
+            SessionId: Guid.NewGuid(),
+            CorrelationId: Guid.NewGuid(),
+            ActorId: "presenter",
+            Action: "OriginalAction",
+            ScenarioId: "audit-integrity",
+            Mode: "Secure",
+            Severity: "Info",
+            RuleId: null,
+            HttpStatusCode: 200,
+            DurationMs: 1,
+            EvidenceReference: null,
+            RawSummaryJson: "{\"ok\":true}",
+            IsSimulated: false));
+        Assert.Equal(HttpStatusCode.OK, createResponse.StatusCode);
+
+        var rejected = await client.PostAsync("/api/v1/audit/tamper-demo", null);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+
+        using var tamperRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/audit/tamper-demo");
+        tamperRequest.Headers.Add("X-Lab-Confirmation", "ALTERAR-AUDITORIA");
+        var tampered = await client.SendAsync(tamperRequest);
+        Assert.Equal(HttpStatusCode.OK, tampered.StatusCode);
+
+        var integrity = await client.GetFromJsonAsync<AuditIntegrityReportDto>("/api/v1/audit/integrity");
+        Assert.NotNull(integrity);
+        Assert.False(integrity.IsValid);
+    }
+
+    [Fact]
     public async Task AuditPipeline_EnforcesFailClosed503_WhenPostgresAuditStoreFails()
     {
         using var client = _factory.CreateClient();

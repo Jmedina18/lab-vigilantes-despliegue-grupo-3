@@ -42,6 +42,7 @@ services:
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
       - ControlPlaneApi__BaseUrl=http://presentation-api:8080
+      - AuditSink__Enabled=true
     depends_on:
       presentation-api:
         condition: service_started
@@ -128,6 +129,8 @@ services:
     environment:
       - ASPNETCORE_ENVIRONMENT=Production
       - Demo__ExposeSwagger=true
+      - AuditSink__Enabled=true
+      - AuditSink__BaseUrl=http://presentation-api:8080
     healthcheck:
       test: ["CMD", "dotnet", "Vulnerable.Api.dll", "--healthcheck"]
       interval: 5s
@@ -155,6 +158,8 @@ services:
       - Demo__ExposeSwaggerInDev=false
       - CloudEmulator__BaseUrl=http://cloud-emulator:8080
       - CloudEmulator__ServiceIdentity=${CLOUD_EMULATOR_SERVICE_IDENTITY:-SYNTHETIC_CLOUD_EMULATOR_IDENTITY_FOR_CLASSROOM_ONLY}
+      - AuditSink__Enabled=true
+      - AuditSink__BaseUrl=http://presentation-api:8080
     depends_on:
       cloud-emulator:
         condition: service_healthy

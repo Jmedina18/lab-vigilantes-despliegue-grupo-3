@@ -507,6 +507,55 @@ async Task<IResult> HandleGetAuditEvents(
 app.MapGet("/api/v1/audit/events", HandleGetAuditEvents);
 app.MapGet("/api/v1/audit-events", HandleGetAuditEvents);
 
+// ExportaciÃ³n completa de la bitÃ¡cora sanitizada para revisiÃ³n fuera del frontend.
+app.MapGet("/api/v1/audit/events/download", async (
+    string? format,
+    AuditPipelineService auditPipeline,
+    CancellationToken ct) =>
+{
+    var events = await auditPipeline.QueryEventsAsync(cancellationToken: ct);
+    var timestamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss");
+
+    if (string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase))
+    {
+        var csv = new StringBuilder();
+        csv.AppendLine("SequenceNumber,TimestampUtc,ActorId,Action,ScenarioId,Mode,Severity,RuleId,HttpStatusCode,DurationMs,CorrelationId,PreviousHash,RecordHash,SanitizedSummaryJson");
+        foreach (var auditEvent in events.OrderBy(e => e.SequenceNumber))
+        {
+            static string Csv(string? value) => $"\"{(value ?? string.Empty).Replace("\"", "\"\"")}\"";
+            csv.AppendLine(string.Join(",",
+                auditEvent.SequenceNumber,
+                Csv(auditEvent.TimestampUtc.ToString("O")),
+                Csv(auditEvent.ActorId),
+                Csv(auditEvent.Action),
+                Csv(auditEvent.ScenarioId),
+                Csv(auditEvent.Mode),
+                Csv(auditEvent.Severity),
+                Csv(auditEvent.RuleId),
+                auditEvent.HttpStatusCode?.ToString() ?? string.Empty,
+                auditEvent.DurationMs?.ToString() ?? string.Empty,
+                Csv(auditEvent.CorrelationId.ToString("D")),
+                Csv(auditEvent.PreviousHash),
+                Csv(auditEvent.RecordHash),
+                Csv(auditEvent.SanitizedSummaryJson)));
+        }
+
+        return Results.File(
+            Encoding.UTF8.GetBytes(csv.ToString()),
+            "text/csv; charset=utf-8",
+            $"audit-events-{timestamp}.csv");
+    }
+
+    var json = JsonSerializer.Serialize(events.OrderBy(e => e.SequenceNumber), new JsonSerializerOptions
+    {
+        WriteIndented = true
+    });
+    return Results.File(
+        Encoding.UTF8.GetBytes(json),
+        "application/json; charset=utf-8",
+        $"audit-events-{timestamp}.json");
+});
+
 // Record Audit Event & Evaluate Alert Rules
 app.MapPost("/api/v1/audit/events", async (
     HttpContext httpContext,
@@ -561,6 +610,51 @@ app.MapGet("/api/v1/audit/integrity", async (
         cancellationToken: ct);
 
     return Results.Ok(report);
+});
+
+// Controlled classroom-only tampering: changes the latest stored action without recalculating RecordHash.
+app.MapPost("/api/v1/audit/tamper-demo", async (
+    HttpContext httpContext,
+    AuditPipelineService auditPipeline,
+    CancellationToken ct) =>
+{
+    if (IsViewerForbiddenForMutation(httpContext, out var forbidden))
+    {
+        return forbidden!;
+    }
+
+    const string requiredConfirmation = "ALTERAR-AUDITORIA";
+    if (!httpContext.Request.Headers.TryGetValue("X-Lab-Confirmation", out var confirmation) ||
+        !string.Equals(confirmation.ToString(), requiredConfirmation, StringComparison.Ordinal))
+    {
+        return Results.Problem(
+            title: "Confirmación de laboratorio requerida.",
+            detail: $"Envíe X-Lab-Confirmation: {requiredConfirmation}. Esta operación altera intencionalmente el último registro.",
+            statusCode: StatusCodes.Status400BadRequest,
+            type: "https://demo.local/problems/audit-tamper-confirmation-required");
+    }
+
+    const string modifiedAction = "TamperedActionByClassroomDemo";
+    var target = await auditPipeline.TamperLatestEventForDemonstrationAsync(modifiedAction, ct);
+    if (target is null)
+    {
+        return Results.Problem(
+            title: "No existen registros para alterar.",
+            detail: "Ejecute primero cualquier escenario para crear al menos un AuditEvent.",
+            statusCode: StatusCodes.Status409Conflict,
+            type: "https://demo.local/problems/audit-event-required");
+    }
+
+    return Results.Ok(new
+    {
+        altered = true,
+        target.Id,
+        target.SequenceNumber,
+        originalAction = target.Action,
+        modifiedAction,
+        recordHashRecalculated = false,
+        nextStep = "GET /api/v1/audit/integrity debe devolver isValid=false y SEC-LOG-001. Para restaurar el laboratorio use POST /api/v1/lab/reset."
+    });
 });
 
 // Toggle Simulated PostgreSQL Audit Store Failure (Fail-Closed Demonstration)
@@ -660,10 +754,11 @@ app.MapGet("/api/v1/evidence/{id}/download", async (
         csv.AppendLine("Id,ScenarioId,Mode,CorrelationId,CreatedAtUtc,IsSimulated,ArtifactHashSha256,SanitizedPayload");
         var escapedPayload = evidence.SanitizedPayloadJson.Replace("\"", "\"\"");
         csv.AppendLine($"\"{evidence.Id}\",\"{evidence.ScenarioId}\",\"{evidence.Mode}\",\"{evidence.CorrelationId}\",\"{evidence.CreatedAtUtc:O}\",\"{evidence.IsSimulated}\",\"{evidence.ArtifactHashSha256}\",\"{escapedPayload}\"");
-        return Results.File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv", $"{evidence.Id}.csv");
+        return Results.File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv; charset=utf-8", $"{evidence.Id}.csv");
     }
 
-    return Results.Json(evidence);
+    var jsonBytes = Encoding.UTF8.GetBytes(evidence.SanitizedPayloadJson);
+    return Results.File(jsonBytes, "application/json; charset=utf-8", $"{evidence.Id}.json");
 });
 
 // Reset Lab (canonical + Blueprint per-scenario alias)
@@ -749,6 +844,10 @@ app.MapGet("/api/v1/demo-plane/{target}/{**subpath}", async (
 
     var client = httpClientFactory.CreateClient(clientName);
     using var forwardReq = new HttpRequestMessage(HttpMethod.Get, normalizedSubpath);
+    if (httpContext.Request.Headers.TryGetValue("X-Lab-Audit-Origin", out var auditOrigin))
+    {
+        forwardReq.Headers.TryAddWithoutValidation("X-Lab-Audit-Origin", auditOrigin.ToArray());
+    }
     if (httpContext.Request.Headers.TryGetValue("Authorization", out var authHeader) &&
         !string.IsNullOrWhiteSpace(authHeader))
     {

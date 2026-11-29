@@ -44,11 +44,20 @@ dotnet build --no-restore # Compila con TreatWarningsAsErrors=true (0 warnings, 
 dotnet test --no-build --logger "console;verbosity=normal"
 ```
 
-O utilizando el script automatizado:
+Al finalizar, `Directory.Solution.targets` imprime un resumen de las cinco suites y sus 35 pruebas esperadas. Para obtener además el nombre y resultado de cada prueba agrupados al final, utiliza:
 
 ```powershell
 ./scripts/test-all.ps1
 ```
+
+El script funciona offline por defecto: reutiliza los binarios existentes y ejecuta las cinco suites sin restaurar paquetes. Para recompilar antes de probar, utiliza `-Build`. Solo en la preparación inicial, con acceso a NuGet, se debe solicitar la restauración explícitamente; `-Restore` también compila:
+
+```powershell
+./scripts/test-all.ps1 -Build
+./scripts/test-all.ps1 -Restore
+```
+
+Los reportes TRX quedan en `TestResults/<fecha-hora>/` (ignorado por Git). Estas pruebas no levantan Docker, no ejecutan `curl.exe` y no abren un navegador.
 
 ### 3.3 Ejecutar una suite de pruebas específica
 
@@ -159,6 +168,8 @@ En Docker, Nginx es el único servicio publicado y solo en loopback (`5080`/`544
 ./scripts/backup-control-plane.ps1 -Mode Docker
 ```
 
+El control de dependencias realiza `dotnet restore` para consultar la información vigente de vulnerabilidades de NuGet y, por tanto, requiere Internet durante esta verificación. Los respaldos Docker permanecen en el volumen `cloud_backup_storage` (`/app/data/backups`); en ejecución local se almacenan bajo `labs/CloudEmulator.Api/bin/<Configuración>/net10.0/artifacts/backups/`.
+
 Luego abre `/checklist` y pulsa **Aplicar reporte verificado**. Los controles no se pueden marcar manualmente.
 
 ---
@@ -175,7 +186,7 @@ Al abrir la interfaz web (`http://127.0.0.1:5080`), recorre los módulos en el s
 | **4** | **`MOD-03` Puertos y Redes Docker** (`/ports`) | `docker-exposed-ports` | Pulsar **⇄ Comparar Antes / Después**. | **Vulnerable:** El análisis local identifica una variante insegura que publicaría las APIs y PostgreSQL al host.<br>**Seguro:** Solo `127.0.0.1:5080` está publicado; PostgreSQL y APIs permanecen en redes `internal: true`. | `SEC-PORT-001` / `SEC-DB-001`<br>*Caso: Asahi Group (2025–2026)* |
 | **5** | **`MOD-04` Swagger en Producción** (`/swagger`) | `swagger-exposure` | Pulsar **▶ Ejecutar Vulnerable** y luego **✓ Ejecutar Seguro**. | **Vulnerable:** `HTTP 200 OK` con Swagger UI habilitado en perfil `Production`.<br>**Seguro:** `HTTP 404 Not Found` en runtime productivo conservando el contrato versionado en `docs/openapi.yaml`. | `SEC-SWAGGER-001`<br>*Política OpenAPI Prod* |
 | **6** | **`MOD-05` Rate Limiting** (`/rate-limiting`) | `rate-limiting` | Pulsar **▶ Ejecutar Vulnerable** (Varias veces para probar deduplicación) y luego **✓ Ejecutar Seguro**. | **Vulnerable:** 6 de 6 solicitudes devuelven `200 OK` sin límite.<br>**Seguro:** Solicitudes 1..5 devuelven `200 OK` y la **6.ª solicitud devuelve `429 Too Many Requests`** (`FixedWindowLimiter` 5 req / 10 s). | `SEC-RATE-001`<br>*Entregable Lab 1* |
-| **7** | **`MOD-06` JWT Bearer vs. OAuth 2.0** (`/authentication`) | `jwt-validation` | Pulsar **⇄ Comparar Antes / Después**. | **Vulnerable:** Token sintético con audiencia inválida (`untrusted-external-client`) es aceptado (`200 OK`) por `ValidateAudience=false`.<br>**Seguro:** Rechazado con **`401 Unauthorized`** (`InvalidAudience`) y el token se redacta como `[REDACTED_BEARER_TOKEN]`. | `SEC-AUTH-001`<br>*Caso: PingCAP (Oct 2026) / Lab 1* |
+| **7** | **`MOD-06` JWT y escalada de privilegios — Stripe sintético** (`/authentication`) | `jwt-validation` | Pulsar **⇄ Comparar Antes / Después**. | **Vulnerable:** un `Customer` con `scope=catalog.read` compra una tarjeta de regalo sintética de USD 25 (`201 Created`) sin poseer `giftcards.purchase`.<br>**Seguro:** bloquea la operación con **`403 Forbidden`** antes de procesar el pago. | `SEC-AUTH-001`<br>*Caso: PingCAP (Oct 2026) / Lab 1* |
 | **8** | **`MOD-07` Dependencias y SBOM** (`/dependencies`) | `dependency-vulnerability-scan` | Pulsar **⇄ Comparar Antes / Después**. | **Vulnerable:** `Example.Package 1.2.3` (CVSS `8.2` HIGH) bloquea el Security Gate.<br>**Seguro:** `dotnet package list --vulnerable --include-transitive`, Dependency-Check, SBOM SPDX y Trivy en `PASS`. | `SEC-DEP-001`<br>*Casos: Axios & TanStack (2026)* |
 | **9** | **`MOD-08` Gestión de Secretos** (`/secrets`) | `secrets-management` | Pulsar **⇄ Comparar Antes / Después**. | **Vulnerable:** Detecta la clave ficticia en `appsettings.json` y la redacta.<br>**Seguro:** `Secure.Api` autentica su identidad contra `CloudEmulator.Api`, obtiene la versión en runtime y la UI solo recibe metadata (`valueExposed=false`). | `SEC-SECRET-001`<br>*Caso: Cloudflare / Salesloft (2025)* |
 | **10** | **`MOD-09` Pipeline CI/CD** (`/pipeline`) | `cicd-pipeline-gate` | Pulsar **⇄ Comparar Antes / Después**. | **Vulnerable:** Acción de tercero con tag mutable (`@v1`) y sin permisos mínimos.<br>**Seguro:** `permissions: contents: read` + acciones fijadas a commit SHA de 40 caracteres + Security Gate activo. | `SEC-CI-001`<br>*Caso: tj-actions (CVE-2025-30066)* |
@@ -225,7 +236,7 @@ La plataforma incluye una **terminal visual interactiva de sólo lectura (`IsEdi
 | **MOD-03** | `ConfigurationAnalysisExecutor` | Análisis seguro de la topología declarada en `compose.yaml` (`127.0.0.1`, `internal: true`, PostgreSQL sin puerto host) | `ARTEFACTO LOCAL (CONFIG ANALYSIS)` |
 | **MOD-04** | `HttpScenarioExecutor` | `GET /swagger/index.html` (`200 OK` en `vulnerable-api` vs. `404 Not Found` en `secure-api`) | `REAL (CONTENEDOR INTERNO)` |
 | **MOD-05** | `BurstHttpScenarioExecutor` | 6 solicitudes HTTP reales a `/demo/rate-limit` (`200×6` en `vulnerable-api` vs. `200×5 + 429 Too Many Requests` en `secure-api`) | `REAL (CONTENEDOR INTERNO)` |
-| **MOD-06** | `HttpScenarioExecutor` | Mismo JWT sintético (`aud=untrusted-external-client`) contra `GET /demo/protected` (`200 OK` en `vulnerable-api` vs. `401 Unauthorized` en `secure-api`) | `REAL (CONTENEDOR INTERNO)` |
+| **MOD-06** | `HttpScenarioExecutor` | Mismo JWT sintético de bajo privilegio contra `POST /demo/gift-cards/purchase` (`201 Created` en `vulnerable-api` vs. `403 Forbidden` en `secure-api`) | `REAL (CONTENEDOR INTERNO)` |
 | **MOD-07** | `ArtifactInspectionExecutor` | Fixture offline reproducible basada en los reportes versionados de `evidence/samples/`; no consulta NuGet, NVD ni registros externos durante la exposición | `ARTEFACTO LOCAL (FIXTURE)` |
 | **MOD-08** | `HttpScenarioExecutor` | `GET /demo/secret-status` (`appsettings.json` redactado vs. Secret Manager local autenticado, versionado y sin exponer el valor al navegador) | `REAL (CONTENEDOR INTERNO)` |
 | **MOD-09** | `ConfigurationAnalysisExecutor` | Análisis local de `.github/workflows/ci.yml` y `security.yml` (`permissions: contents: read` y SHA pinning de 40 caracteres) | `ARTEFACTO LOCAL (CONFIG ANALYSIS)` |
@@ -264,13 +275,26 @@ curl.exe -i http://127.0.0.1:5102/swagger/index.html
 1..6 | ForEach-Object { Write-Host "`n--- Vulnerable $_/6 ---"; curl.exe -i http://127.0.0.1:5101/demo/rate-limit }
 1..6 | ForEach-Object { Write-Host "`n--- Secure $_/6 ---"; curl.exe -i http://127.0.0.1:5102/demo/rate-limit }
 
+# MOD-03 — Análisis de topología y exposición de puertos en la configuración del laboratorio
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"docker-exposed-ports\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5100/api/v1/executions
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"docker-exposed-ports\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5100/api/v1/executions
+
+# MOD-06 — Escalada funcional con JWT válido y compra Stripe sintética
+# Vulnerable omite el scope y crea la compra (201); Secure exige giftcards.purchase (403).
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"jwt-validation\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5100/api/v1/executions
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"jwt-validation\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5100/api/v1/executions
+
+# MOD-07 — Dependencias, SBOM y Supply Chain (fixture offline reproducible)
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"dependency-vulnerability-scan\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5100/api/v1/executions
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"dependency-vulnerability-scan\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5100/api/v1/executions
+
 # MOD-08 — Origen del secreto sintético y metadata del Secret Manager
 curl.exe -i http://127.0.0.1:5101/demo/secret-status
 curl.exe -i http://127.0.0.1:5102/demo/secret-status
 curl.exe -i -H "X-Lab-Service-Identity: SYNTHETIC_CLOUD_EMULATOR_IDENTITY_FOR_CLASSROOM_ONLY" http://127.0.0.1:5103/v1/secrets/stripe-key/metadata
 ```
 
-Para JWT y los escenarios de configuración, artefactos y auditoría utiliza los mismos `POST /api/v1/executions` de la sección 9.3, sustituyendo `http://127.0.0.1:5080` por `http://127.0.0.1:5100`.
+Para los demás escenarios de configuración, artefactos y auditoría utiliza los mismos `POST /api/v1/executions` de la sección 9.3, sustituyendo `http://127.0.0.1:5080` por `http://127.0.0.1:5100`.
 
 ### 9.2 Opción B — Verificar el gateway y el catálogo de Docker
 
@@ -307,7 +331,7 @@ curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":
 curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"rate-limiting\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
 curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"rate-limiting\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
 
-# MOD-06 — JWT sintético con audiencia inválida: HTTP 200 vs. HTTP 401
+# MOD-06 — Customer sin giftcards.purchase: compra creada (201) vs. bloqueada (403)
 curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"jwt-validation\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
 curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"jwt-validation\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
 
@@ -323,7 +347,8 @@ curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":
 curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"cicd-pipeline-gate\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
 curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"cicd-pipeline-gate\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
 
-# MOD-11 — Copia alterada vs. cadena SHA-256 válida desde GENESIS
+# MOD-11 — Comparación no destructiva: copia alterada en memoria vs. cadena real válida
+# Estos dos POST no modifican PostgreSQL. Para alterar una fila real use la sección 9.5.
 curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"audit-integrity\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
 curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"audit-integrity\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
 ```
@@ -335,6 +360,30 @@ curl.exe -i http://127.0.0.1:5080/api/v1/audit/integrity
 curl.exe -i http://127.0.0.1:5080/api/v1/audit/events
 curl.exe -i http://127.0.0.1:5080/api/v1/alerts
 curl.exe -i http://127.0.0.1:5080/api/v1/evidence
+curl.exe -o audit-events.json "http://127.0.0.1:5080/api/v1/audit/events/download?format=json"
+curl.exe -o audit-events.csv "http://127.0.0.1:5080/api/v1/audit/events/download?format=csv"
 ```
+
+Las llamadas directas con `curl.exe` o Postman a `5101/5102` se registran como `DirectHttpRequestObserved` siempre que `Presentation.Api` esté activo en `5100`. En `MOD-11`, pulse **Actualizar bitácora** para cargar eventos creados fuera del frontend; los botones **Descargar JSON/CSV** exportan la cadena sanitizada completa.
+
+### 9.5 Alterar un registro real y comprobar la cadena SHA-256
+
+Esta prueba controlada modifica la acción del último `AuditEvent` almacenado en PostgreSQL y conserva su `RecordHash` original. No modifica un clon: la verificación posterior debe detectar la discrepancia real.
+
+```powershell
+# Docker: primero crea un evento; después altera el último registro real.
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"audit-integrity\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5080/api/v1/executions
+curl.exe -i -X POST -H "X-Lab-Confirmation: ALTERAR-AUDITORIA" http://127.0.0.1:5080/api/v1/audit/tamper-demo
+curl.exe -i http://127.0.0.1:5080/api/v1/audit/integrity
+
+# Local: la misma prueba contra Presentation.Api en 5100.
+curl.exe -i -X POST -H "X-Lab-Confirmation: ALTERAR-AUDITORIA" http://127.0.0.1:5100/api/v1/audit/tamper-demo
+curl.exe -i http://127.0.0.1:5100/api/v1/audit/integrity
+
+# Recuperación Docker: elimina la cadena alterada y reinicializa el laboratorio.
+curl.exe -i -X POST -H "Content-Type: application/json" --data "{}" http://127.0.0.1:5080/api/v1/lab/reset
+```
+
+Resultado esperado: `isValid: false`, `brokenAtSequenceNumber` con el registro alterado y una alerta crítica `SEC-LOG-001`. El endpoint requiere una cabecera de confirmación y existe exclusivamente para esta demostración local.
 
 En la opción B, `curl.exe` nunca accede directamente a los contenedores internos. La única superficie publicada es Nginx en `127.0.0.1:5080` (HTTP) y `127.0.0.1:5443` (HTTPS); `Presentation.Api` ejecuta la estrategia registrada y devuelve salida sanitizada. No se utiliza `docker compose exec`.

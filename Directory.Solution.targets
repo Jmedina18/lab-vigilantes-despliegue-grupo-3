@@ -1,0 +1,13 @@
+<Project>
+  <Target Name="PrintVigilantesTestSummary" AfterTargets="VSTest">
+    <Message Importance="high" Text="" />
+    <Message Importance="high" Text="=== RESUMEN DE COBERTURA EJECUTADA ===" />
+    <Message Importance="high" Text="Domain.Tests (5): estados, SHA-256, alertas y checklist." />
+    <Message Importance="high" Text="Application.Tests (3): redaccion, reglas e integridad." />
+    <Message Importance="high" Text="Architecture.Tests (7): dependencias y aislamiento de capas." />
+    <Message Importance="high" Text="Integration.Tests (17): API, auditoria y 10 escenarios Vulnerable/Secure." />
+    <Message Importance="high" Text="EndToEnd.Tests (3): flujo Web/API y artefactos DevSecOps." />
+    <Message Importance="high" Text="Total esperado: 35 pruebas xUnit. Docker, curl y navegador no se levantan con dotnet test." />
+    <Message Importance="high" Text="Para nombres y resultados al final: ./scripts/test-all.ps1" />
+  </Target>
+</Project>

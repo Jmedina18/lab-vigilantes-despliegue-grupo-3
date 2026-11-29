@@ -29,3 +29,10 @@ if (-not ($verified.fileExists -and $verified.hashValid -and $verified.jsonValid
 Write-Host "Respaldo creado en el servidor cloud simulado: $($created.id)" -ForegroundColor Green
 Write-Host "SHA-256: $($created.sha256)" -ForegroundColor Cyan
 Write-Host "Simulacro de restauracion: PASS" -ForegroundColor Green
+Write-Host "Archivo: $($created.fileName)" -ForegroundColor Cyan
+if ($Mode -eq "Docker") {
+    Write-Host "Almacenamiento esperado: volumen Docker cloud_backup_storage, montado en /app/data/backups." -ForegroundColor DarkGray
+} else {
+    Write-Host "Almacenamiento local esperado: labs/CloudEmulator.Api/bin/<Configuracion>/net10.0/artifacts/backups/." -ForegroundColor DarkGray
+}
+Write-Host "Metadata disponible en: $controlBase/api/v1/cloud/backups" -ForegroundColor DarkGray

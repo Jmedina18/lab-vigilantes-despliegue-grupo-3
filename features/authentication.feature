@@ -1,24 +1,25 @@
 # language: es
-Característica: Validación estricta de autenticación JWT Bearer
+Característica: Autorización por privilegios sobre compras con JWT Bearer
   Como presentador del laboratorio
-  Quiero demostrar la diferencia entre una validación JWT incompleta y una validación estricta de firma, emisor, audiencia y expiración
-  Para explicar la seguridad en APIs y distinguir el formato JWT del protocolo OAuth 2.0
+  Quiero demostrar que un JWT válido no concede acceso automático a todas las funciones
+  Para explicar autenticación, autorización y escalada de privilegios en una compra Stripe sintética
 
-  Escenario: Token sintético con audiencia inválida es rechazado en el servicio seguro
-    Dado un token JWT sintético firmado por el emisor de pruebas del laboratorio
-    Pero cuya audiencia "aud" no corresponde a la API protegida
+  Escenario: Compra de tarjeta de regalo bloqueada por privilegios insuficientes
+    Dado un token JWT sintético válido para un usuario con rol "Customer"
+    Pero cuyo scope es "catalog.read" y no contiene "giftcards.purchase"
     Cuando ejecuto el escenario "jwt-validation" en modo "Secure"
-    Entonces la API responde con estado HTTP 401
-    Y se genera la alerta "SEC-AUTH-001" con el motivo normalizado "InvalidAudience"
+    Entonces la API responde con estado HTTP 403
+    Y no se procesa el pago Stripe sintético
+    Y se genera la alerta "SEC-AUTH-001" con el motivo normalizado "MissingRequiredScope"
     Y el registro de auditoría en PostgreSQL no almacena el valor del token JWT
 
-  Escenario: Token sintético con audiencia inválida es aceptado indebidamente cuando ValidateAudience está deshabilitado
-    Dado un token JWT sintético cuya audiencia "aud" no corresponde a la API
+  Escenario: Compra aceptada indebidamente cuando no se comprueba el scope
+    Dado el mismo Customer autenticado sin "giftcards.purchase"
     Cuando ejecuto el escenario "jwt-validation" en modo "Vulnerable"
-    Entonces el servicio vulnerable acepta el token por configuración incompleta
-    Y el sistema registra la evidencia de configuración insegura de autenticación con la regla "SEC-AUTH-001"
+    Entonces el servicio vulnerable crea una compra Stripe sintética por USD 25 con estado HTTP 201
+    Y el sistema registra la omisión de autorización funcional con la regla "SEC-AUTH-001"
 
-  Escenario: Token sintético válido es aceptado en el servicio seguro
-    Dado un token JWT sintético con firma, emisor, audiencia y vigencia válidos
-    Cuando ejecuto la verificación de acceso autorizado en modo "Secure"
-    Entonces la API responde con estado HTTP 200
+  Escenario: La evidencia no usa dinero ni credenciales reales
+    Dado que StripeSandboxEmulator opera únicamente dentro del laboratorio offline
+    Entonces los identificadores de pago y tarjeta comienzan con "pi_demo_" y "gc_demo_"
+    Y ninguna solicitud sale a Internet

@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using Application.Contracts;
 using Demo.Contracts;
 using Domain.Entities;
@@ -148,6 +150,23 @@ public sealed class AuditPipelineService
         return report;
     }
 
+    public async Task<AuditEventDto?> TamperLatestEventForDemonstrationAsync(
+        string modifiedAction,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureAuditAvailableOrFailClosed();
+
+        var events = await _auditStore.QueryEventsAsync(null, cancellationToken);
+        var target = events.OrderByDescending(e => e.SequenceNumber).FirstOrDefault();
+        if (target is null)
+        {
+            return null;
+        }
+
+        await _auditStore.TamperEventForDemonstrationAsync(target.Id, modifiedAction, cancellationToken);
+        return MapToDto(target);
+    }
+
     public async Task<IReadOnlyList<SecurityAlertDto>> GetAlertsAsync(
         AlertStatus? status = null,
         CancellationToken cancellationToken = default)
@@ -241,6 +260,25 @@ public sealed class AuditPipelineService
         return MapToDto(updated);
     }
 
+    private static readonly JsonSerializerOptions PrettyJsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    private static string FormatPrettyJson(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return JsonSerializer.Serialize(doc.RootElement, PrettyJsonOptions);
+        }
+        catch
+        {
+            return json;
+        }
+    }
+
     public async Task<EvidenceDto> SaveSanitizedEvidenceAsync(
         string scenarioId,
         SecurityMode mode,
@@ -252,7 +290,7 @@ public sealed class AuditPipelineService
     {
         EnsureAuditAvailableOrFailClosed();
 
-        var sanitizedPayload = SensitiveDataRedactor.Redact(rawPayloadJson);
+        var sanitizedPayload = FormatPrettyJson(SensitiveDataRedactor.Redact(rawPayloadJson));
         var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(sanitizedPayload));
         var sha256 = Convert.ToHexStringLower(hashBytes);
         var id = $"ev-{scenarioId}-{mode.ToString().ToLowerInvariant()}-{sha256[..8]}";

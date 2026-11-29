@@ -7,6 +7,8 @@ Siguiendo las recomendaciones de **OWASP Logging Cheat Sheet** y **OWASP A09:202
 1. **`OperationalLog` (Diagnóstico Técnico):** Registra métricas de rendimiento, tiempos de arranque de contenedores, latencia HTTP (p. ej., `Request completed in 24 ms`) y trazas de infraestructura mediante `ILogger<T>`.
 2. **`AuditEvent` (Evidencia de Responsabilidad y Seguridad):** Registra en **PostgreSQL** quién ejecutó qué acción, cuándo, en qué escenario y modo, con qué resultado y bajo qué identificador de correlación (`CorrelationId`), protegido mediante una cadena de hashes SHA-256.
 
+Las solicitudes directas realizadas con `curl.exe` o Postman contra `5101/5102` también generan `DirectHttpRequestObserved`. En Docker, los accesos a `/demo-plane/...` generan `GatewayHttpRequestObserved`. La cabecera interna `X-Lab-Audit-Origin` evita duplicar el evento cuando la misma solicitud ya fue iniciada y auditada por `ScenarioOrchestrator`.
+
 ---
 
 ## 2. Esquema Canónico de `AuditEvent` y `SecurityAlert`
@@ -64,7 +66,7 @@ Está **estrictamente prohibido** almacenar en PostgreSQL, logs operativos o arc
 | `SEC-DB-001` | Motor de base de datos demostrativo publica el puerto `5432`/`6379` al host | `Critical` | Mapeo de puerto en inspección de configuración |
 | `SEC-SWAGGER-001` | Interfaz Swagger UI accesible (`200 OK`) cuando el perfil simulado es `Production` | `Medium` (`Warning`) | `environment=Production` + ruta `/swagger` |
 | `SEC-RATE-001` | Se supera el umbral de solicitudes (`>= 5` respuestas o ausencia de `429` en modo vulnerable) | `Medium` (`Warning`) | Conteo de solicitudes y códigos HTTP por ventana |
-| `SEC-AUTH-001` | Token JWT rechazado por firma/audiencia/expiración inválida (o aceptado indebidamente en modo vulnerable) | `High` / `Medium` | Motivo normalizado sin almacenar el token |
+| `SEC-AUTH-001` | Usuario autenticado intenta una función sin el rol/scope requerido; Vulnerable la procesa o Secure la bloquea | `High` / `Medium` | Claims mínimos, scope requerido y resultado, sin almacenar el token |
 | `SEC-SECRET-001` | Escáner detecta patrón de secreto sintético en archivo de configuración versionado | `Critical` | Ruta del archivo + hash SHA-256 del artefacto |
 | `SEC-DEP-001` | Dependencia analizada supera el umbral CVSS definido en el laboratorio | `High` | Nombre de paquete + versión + ID de advisory |
 | `SEC-CI-001` | Pipeline CI/CD carece de permisos mínimos, pinning por SHA completo o security gate | `High` | Nombre del job + control ausente |
@@ -90,3 +92,4 @@ Si el mismo evento ocurre múltiples veces dentro de la ventana activa, no se in
 - **Alcance temporal:** Los registros de PostgreSQL y los artefactos exportados en `artifacts/` contienen únicamente telemetría sintética del laboratorio académico.
 - **Conservación:** Se conservan durante el desarrollo, pruebas y defensa del proyecto en la asignatura **Arquitectura de Sistemas Informáticos (2026Q4)**.
 - **Purga:** Pueden reiniciarse en cualquier momento mediante `scripts/reset-lab.ps1` y se eliminan junto con los volúmenes de Docker tras la calificación final del curso.
+- **Exportación:** La bitácora completa y sanitizada se descarga desde `GET /api/v1/audit/events/download?format=json|csv` o desde los botones de `MOD-11`.

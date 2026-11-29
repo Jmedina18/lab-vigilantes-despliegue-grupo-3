@@ -218,7 +218,7 @@ public sealed class ScenarioOrchestrator
             return scenarioId switch
             {
                 "rate-limiting" => "RateLimitThresholdTriggered",
-                "jwt-validation" => "JwtInvalidTokenDetected",
+                "jwt-validation" => "GiftCardPrivilegeEscalationBlocked",
                 _ => "SecureScenarioVerified"
             };
         }
@@ -230,7 +230,7 @@ public sealed class ScenarioOrchestrator
             "docker-exposed-ports" => "DatabasePortExposed",
             "swagger-exposure" => "SwaggerExposureDetected",
             "rate-limiting" => "RateLimitMissingDetected",
-            "jwt-validation" => "JwtWeakValidationDetected",
+            "jwt-validation" => "GiftCardPrivilegeEscalationAllowed",
             "dependency-vulnerability-scan" => "VulnerableDependencyDetected",
             "secrets-management" => "SecretInConfigDetected",
             "cicd-pipeline-gate" => "CiCdGateFailed",

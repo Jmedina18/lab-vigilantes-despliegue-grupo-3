@@ -56,6 +56,7 @@ public sealed class BurstHttpScenarioExecutor : IDemoScenario
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, "/demo/rate-limit");
             req.Headers.Add("X-Correlation-ID", context.CorrelationId.ToString("D"));
+            req.Headers.Add("X-Lab-Audit-Origin", "ScenarioOrchestrator");
 
             using var resp = await client.SendAsync(req, cancellationToken);
             var code = (int)resp.StatusCode;

@@ -102,11 +102,25 @@ $control4 = $swaggerVuln.Output -eq "200" -and $swaggerSecure.Output -eq "404"
 Add-ControlResult 4 "Swagger UI restringido en Production" $control4 "Vulnerable=200; seguro=404; contrato conservado en docs/openapi.yaml." "curl.exe -i $secureBase/swagger/index.html"
 
 # 5. Auditoría actual de dependencias .NET y fixture offline de Dependency-Check.
-$nugetAudit = (& dotnet package list --vulnerable --include-transitive --no-restore 2>&1 | Out-String)
+# La restauración es intencional: actualiza la base de vulnerabilidades de NuGet desde Internet.
+$nugetRestore = (& dotnet restore VigilantesDelDespliegue.slnx --nologo 2>&1 | Out-String)
+$nugetRestoreExitCode = $LASTEXITCODE
+$nugetAudit = if ($nugetRestoreExitCode -eq 0) {
+    (& dotnet package list --vulnerable --include-transitive --no-restore 2>&1 | Out-String)
+} else {
+    ""
+}
+$nugetAuditExitCode = if ($nugetRestoreExitCode -eq 0) { $LASTEXITCODE } else { 1 }
 $dependencyReportPath = Join-Path $repoRoot "evidence/samples/dependency-check.json"
 $dependencyReport = if (Test-Path $dependencyReportPath) { Get-Content -Raw $dependencyReportPath | ConvertFrom-Json } else { $null }
-$control5 = $LASTEXITCODE -eq 0 -and $null -ne $dependencyReport -and $dependencyReport.tool -eq "OWASP Dependency-Check" -and $dependencyReport.isSimulated -eq $true
-Add-ControlResult 5 "Dependencias auditadas y reporte offline identificado" $control5 "NuGet Audit ejecutado; Dependency-Check identificado como fixture sintetico reproducible." "dotnet package list --vulnerable --include-transitive --no-restore"
+$control5 = $nugetRestoreExitCode -eq 0 -and $nugetAuditExitCode -eq 0 -and $null -ne $dependencyReport -and $dependencyReport.tool -eq "OWASP Dependency-Check" -and $dependencyReport.isSimulated -eq $true
+$evidence5 = if ($control5) {
+    "NuGet restore/audit consulto la fuente actual; Dependency-Check fue identificado como fixture sintetico reproducible."
+} else {
+    $nugetError = (($nugetRestore + "`n" + $nugetAudit) -split "`r?`n" | Where-Object { $_ -match "error|NU[0-9]{4}" } | Select-Object -First 1)
+    "Fallo la consulta NuGet o el fixture Dependency-Check. Diagnostico: $nugetError"
+}
+Add-ControlResult 5 "Dependencias auditadas y reporte offline identificado" $control5 $evidence5 "dotnet restore VigilantesDelDespliegue.slnx; dotnet package list --vulnerable --include-transitive --no-restore"
 
 # 6. SBOM y evidencia de escaneo de imagen verificables offline.
 $sbomPath = Join-Path $repoRoot "evidence/samples/sbom.spdx.json"
@@ -130,9 +144,27 @@ Add-ControlResult 7 "Secret Manager local y redaccion verificados" $control7 "Se
 $workflowText = ((Get-Content -Raw ".github/workflows/ci.yml") + "`n" + (Get-Content -Raw ".github/workflows/security.yml"))
 $shaPinned = [regex]::IsMatch($workflowText, "uses:\s*actions/checkout@[0-9a-f]{40}") -and
              [regex]::IsMatch($workflowText, "uses:\s*actions/setup-dotnet@[0-9a-f]{40}")
-$tests = (& dotnet test VigilantesDelDespliegue.slnx -c Release --no-restore --nologo 2>&1 | Out-String)
-$control8 = $workflowText.Contains("permissions:") -and $workflowText.Contains("contents: read") -and $shaPinned -and $LASTEXITCODE -eq 0
-Add-ControlResult 8 "CI/CD endurecido y pruebas en verde" $control8 "Workflows inspeccionados y suite automatizada ejecutada offline." "dotnet test VigilantesDelDespliegue.slnx -c Release --no-restore"
+$minimumPermissions = $workflowText.Contains("permissions:") -and $workflowText.Contains("contents: read")
+$build = (& dotnet build VigilantesDelDespliegue.slnx -c Release --no-restore --nologo 2>&1 | Out-String)
+$buildExitCode = $LASTEXITCODE
+$tests = if ($buildExitCode -eq 0) {
+    (& dotnet test VigilantesDelDespliegue.slnx -c Release --no-build --no-restore --nologo 2>&1 | Out-String)
+} else {
+    ""
+}
+$testsExitCode = if ($buildExitCode -eq 0) { $LASTEXITCODE } else { 1 }
+$control8 = $minimumPermissions -and $shaPinned -and $buildExitCode -eq 0 -and $testsExitCode -eq 0
+$failedChecks = @()
+if (-not $minimumPermissions) { $failedChecks += "permisos minimos" }
+if (-not $shaPinned) { $failedChecks += "SHA pinning" }
+if ($buildExitCode -ne 0) { $failedChecks += "compilacion Release" }
+if ($testsExitCode -ne 0) { $failedChecks += "pruebas" }
+$evidence8 = if ($control8) {
+    "Workflows con permisos minimos y SHA pinning; compilacion Release y 35 pruebas automatizadas aprobadas."
+} else {
+    "Subcontroles fallidos: $($failedChecks -join ', ')."
+}
+Add-ControlResult 8 "CI/CD endurecido y pruebas en verde" $control8 $evidence8 "dotnet build VigilantesDelDespliegue.slnx -c Release --no-restore; dotnet test VigilantesDelDespliegue.slnx -c Release --no-build --no-restore"
 
 # 9. Respaldo lógico almacenado en el contenedor/servicio remoto simulado y verificado por hash.
 $backupCreate = Invoke-CurlText @("-sS", "-X", "POST", "$controlBase/api/v1/cloud/backups")

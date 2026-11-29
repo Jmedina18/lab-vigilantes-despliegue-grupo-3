@@ -223,6 +223,46 @@ paths:
               schema:
                 $ref: "#/components/schemas/AuditIntegrityReportDto"
 
+  /api/v1/audit/tamper-demo:
+    post:
+      tags: [Audit]
+      operationId: tamperLatestAuditEventForDemo
+      summary: Alterar de forma controlada el último AuditEvent sin recalcular su hash
+      description: Endpoint exclusivo del laboratorio. Requiere confirmación explícita y permite demostrar la detección SHA-256 sobre PostgreSQL real.
+      parameters:
+        - name: X-Lab-Confirmation
+          in: header
+          required: true
+          schema:
+            type: string
+            enum: [ALTERAR-AUDITORIA]
+      responses:
+        "200":
+          description: Registro alterado; el siguiente control de integridad debe fallar
+        "400":
+          description: Falta la confirmación explícita
+        "409":
+          description: No existen eventos de auditoría para alterar
+
+  /api/v1/audit/events/download:
+    get:
+      tags: [Audit]
+      operationId: downloadAuditEvents
+      summary: Descargar la bitácora de auditoría completa y sanitizada
+      parameters:
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [json, csv]
+            default: json
+      responses:
+        "200":
+          description: Archivo descargable con los eventos ordenados por secuencia
+          content:
+            application/json: {}
+            text/csv: {}
+
   /api/v1/alerts:
     get:
       tags: [Alerts]

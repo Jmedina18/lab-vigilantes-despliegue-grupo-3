@@ -98,7 +98,7 @@ Si el aula o salón de defensa no dispone de acceso a Internet o si el motor de 
 1. **Cero dependencia de CDNs:** Todas las hojas de estilo, fuentes, iconos y diagramas se sirven localmente desde `wwwroot/`.
 2. **Evidencias Congeladas Verificables:** Los reportes de herramientas que normalmente consultan bases de datos externas (como NVD en OWASP Dependency-Check o Trivy) están pre-generados, sanitizados y versionados en `evidence/samples/` y `evidence/fixtures/`.
 3. **Ejecución directa .NET 10:** Los cinco procesos locales documentados en `README.md` permiten probar APIs con `curl.exe` sin Docker.
-4. **Checklist verificable:** `verify-production-checklist.ps1 -Mode Docker|Local` genera el único reporte aceptado por `MOD-10`.
+4. **Checklist verificable:** `verify-production-checklist.ps1 -Mode Docker|Local` genera el único reporte aceptado por `MOD-10`. Su control de dependencias consulta NuGet en vivo; para una defensa sin Internet debe conservarse previamente un reporte `10/10` y utilizar los fixtures versionados durante la exposición.
 5. **Recuperación:** `backup-control-plane.ps1` crea un snapshot sanitizado en `CloudEmulator.Api` y valida hash, JSON y esquema de restauración.
 
 ---

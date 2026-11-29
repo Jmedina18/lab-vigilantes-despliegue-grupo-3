@@ -24,17 +24,27 @@
                     </div>
                     <div class="soc-http-meta">
                         <span><strong>Escenario:</strong> @ev.ScenarioId</span>
-                        <span><strong>SHA-256:</strong> @ev.ArtifactHashSha256[..16]...</span>
-                        <span><strong>CorrelationId:</strong> @ev.CorrelationId.ToString("D")[..8]...</span>
+                        <span><strong>SHA-256 Completo:</strong> <code>@ev.ArtifactHashSha256</code></span>
+                        <span><strong>CorrelationId:</strong> @ev.CorrelationId.ToString("D")</span>
                     </div>
                     <pre class="soc-http-body"><code>@ev.SanitizedPayloadJson</code></pre>
-                    <div class="soc-evidence-actions">
-                        <a class="soc-btn soc-btn-neutral"
+                    <div class="soc-evidence-actions" style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem;">
+                        <a class="soc-btn soc-btn-sec"
                            href="@EvidenceDownloadUrl(ev.Id)"
-                           download>
-                            Descargar JSON sanitizado
+                           download="@($"{ev.Id}.json")"
+                           target="_blank">
+                            ⬇ Descargar @(ev.Id).json
                         </a>
-                        <span>Verifique el archivo con <code>Get-FileHash -Algorithm SHA256</code>.</span>
+                        <a class="soc-btn soc-btn-neutral"
+                           href="@($"{EvidenceDownloadUrl(ev.Id)}?format=csv")"
+                           download="@($"{ev.Id}.csv")"
+                           target="_blank">
+                            ⬇ Descargar CSV
+                        </a>
+                        <div style="width: 100%; margin-top: 0.35rem;">
+                            <span>Para verificar en PowerShell que el archivo descargado coincide con el hash SHA-256 de arriba:</span>
+                            <pre class="soc-command" style="margin-top: 0.3rem; user-select: all;">Get-FileHash "$HOME\Downloads\@(ev.Id).json" -Algorithm SHA256 | Format-List</pre>
+                        </div>
                     </div>
                 </div>
             }

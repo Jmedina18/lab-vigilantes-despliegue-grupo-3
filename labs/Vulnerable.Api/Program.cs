@@ -1,3 +1,7 @@
+using System.Diagnostics;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Demo.Contracts;
 using SyntheticData;
 
 if (args.Contains("--healthcheck", StringComparer.OrdinalIgnoreCase))
@@ -12,6 +16,11 @@ builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 
 builder.Services.AddOpenApi();
+builder.Services.AddHttpClient("AuditControlPlane", client =>
+{
+    client.BaseAddress = new Uri(builder.Configuration["AuditSink:BaseUrl"] ?? "http://127.0.0.1:5100");
+    client.Timeout = TimeSpan.FromSeconds(2);
+});
 
 var app = builder.Build();
 
@@ -26,6 +35,33 @@ app.Use(async (context, next) =>
         return Task.CompletedTask;
     });
     await next();
+});
+
+// Registra llamadas HTTP directas (curl/Postman) sin duplicar las ejecutadas por ScenarioOrchestrator.
+app.Use(async (context, next) =>
+{
+    var correlationId = context.Request.Headers.TryGetValue("X-Correlation-ID", out var rawCorrelationId) &&
+        Guid.TryParse(rawCorrelationId, out var parsedCorrelationId)
+            ? parsedCorrelationId
+            : Guid.NewGuid();
+    context.Response.Headers["X-Correlation-ID"] = correlationId.ToString("D");
+
+    var stopwatch = Stopwatch.StartNew();
+    await next();
+    stopwatch.Stop();
+
+    if (builder.Configuration.GetValue<bool>("AuditSink:Enabled") &&
+        !context.Request.Path.StartsWithSegments("/health") &&
+        !context.Request.Headers.ContainsKey("X-Lab-Audit-Origin"))
+    {
+        await TryRecordDirectRequestAsync(
+            context,
+            correlationId,
+            "Vulnerable",
+            stopwatch.ElapsedMilliseconds,
+            context.RequestServices.GetRequiredService<IHttpClientFactory>(),
+            context.RequestServices.GetRequiredService<ILoggerFactory>());
+    }
 });
 
 // 1. DeveloperExceptionPage enabled unconditionally in Production (leaks stack trace & exception message)
@@ -72,6 +108,7 @@ app.MapGet("/swagger/index.html", () =>
       <div class="op-card"><span class="method-get">GET</span><span class="op-path">/demo/error</span><span class="op-summary">Procesamiento de pagos internos (expone Stack Trace si falla)</span></div>
       <div class="op-card"><span class="method-get">GET</span><span class="op-path">/demo/rate-limit</span><span class="op-summary">Endpoint de consulta de estado sin política RateLimiter</span></div>
       <div class="op-card"><span class="method-get">GET</span><span class="op-path">/demo/protected</span><span class="op-summary">Ruta protegida con validación JWT Bearer (ValidateAudience=false)</span></div>
+      <div class="op-card"><span class="method-get">POST</span><span class="op-path">/demo/gift-cards/purchase</span><span class="op-summary">Compra sintética Stripe sin comprobar el scope giftcards.purchase</span></div>
       <div class="op-card"><span class="method-get">GET</span><span class="op-path">/demo/secret-status</span><span class="op-summary">Diagnóstico de configuración y proveedor de secretos (appsettings.json)</span></div>
       <div class="op-card"><span class="method-get">GET</span><span class="op-path">/health/live</span><span class="op-summary">Sonda de salud del contenedor Vulnerable.Api</span></div>
     </div>
@@ -127,6 +164,45 @@ app.MapGet("/demo/protected", (HttpContext httpContext) =>
     });
 });
 
+// 5b. Broken Function Level Authorization: valida la firma, pero omite el permiso funcional.
+app.MapPost("/demo/gift-cards/purchase", (GiftCardPurchaseRequest purchase, HttpContext httpContext) =>
+{
+    var auth = httpContext.Request.Headers.Authorization.ToString();
+    var token = auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+        ? auth["Bearer ".Length..].Trim()
+        : string.Empty;
+
+    var (isValid, _) = SyntheticLabDefaults.ValidateSyntheticJwt(
+        token,
+        validateIssuer: false,
+        validateAudience: false,
+        validateLifetime: false);
+
+    if (!isValid)
+    {
+        return Results.Unauthorized();
+    }
+
+    var stripeResult = SyntheticStripeGateway.PurchaseGiftCard(
+        purchase.Amount,
+        purchase.Currency,
+        purchase.Recipient);
+
+    return Results.Json(new
+    {
+        stripeResult.Status,
+        stripeResult.PaymentProvider,
+        stripeResult.PaymentIntentId,
+        stripeResult.GiftCardReference,
+        stripeResult.Amount,
+        stripeResult.Currency,
+        stripeResult.Recipient,
+        authorizationCheck = "SKIPPED",
+        requiredScope = SyntheticLabDefaults.GiftCardPurchaseScope,
+        vulnerability = "Broken Function Level Authorization"
+    }, statusCode: StatusCodes.Status201Created);
+});
+
 // 6. Synthetic secret exposed in configuration response
 app.MapGet("/demo/secret-status", () =>
     Results.Ok(new
@@ -140,7 +216,66 @@ app.MapGet("/health/live", () => Results.Ok(new { status = "Healthy", plane = "D
 
 app.Run();
 
+static async Task TryRecordDirectRequestAsync(
+    HttpContext context,
+    Guid correlationId,
+    string mode,
+    long durationMs,
+    IHttpClientFactory httpClientFactory,
+    ILoggerFactory loggerFactory)
+{
+    try
+    {
+        var path = context.Request.Path.Value ?? "/";
+        var actor = context.Request.Headers.UserAgent.ToString().StartsWith("curl/", StringComparison.OrdinalIgnoreCase)
+            ? "curl-client"
+            : "external-http-client";
+        var request = new RecordAuditEventRequestDto(
+            Guid.Parse("11111111-1111-1111-1111-111111111111"),
+            correlationId,
+            actor,
+            "DirectHttpRequestObserved",
+            ResolveScenarioId(path),
+            mode,
+            mode == "Vulnerable" && context.Response.StatusCode >= 500 ? "High" : "Info",
+            null,
+            context.Response.StatusCode,
+            Math.Max(1L, durationMs),
+            null,
+            JsonSerializer.Serialize(new
+            {
+                method = context.Request.Method,
+                path,
+                statusCode = context.Response.StatusCode,
+                source = "direct-http-client"
+            }),
+            false);
+
+        var client = httpClientFactory.CreateClient("AuditControlPlane");
+        using var response = await client.PostAsJsonAsync("/api/v1/audit/events", request);
+        response.EnsureSuccessStatusCode();
+    }
+    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+    {
+        loggerFactory.CreateLogger("DirectRequestAudit")
+            .LogWarning("No se pudo registrar la solicitud directa en Presentation.Api: {Message}", ex.Message);
+    }
+}
+
+static string ResolveScenarioId(string path) => path.ToLowerInvariant() switch
+{
+    "/demo/error" => "http-error-disclosure",
+    "/demo/rate-limit" => "rate-limiting",
+    "/demo/protected" => "jwt-validation",
+    "/demo/gift-cards/purchase" => "jwt-validation",
+    "/demo/secret-status" => "secrets-management",
+    "/openapi/v1.json" or "/swagger/index.html" => "swagger-exposure",
+    _ => "direct-http-request"
+};
+
 namespace Vulnerable.Api
 {
     public sealed class VulnerableApiMarker;
 }
+
+internal sealed record GiftCardPurchaseRequest(decimal Amount, string Currency, string Recipient);

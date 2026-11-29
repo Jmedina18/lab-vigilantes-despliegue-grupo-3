@@ -73,7 +73,7 @@
 - **Flujo principal:**
   1. El presentador selecciona el modo **Seguro (`Secure`)** en el escenario actual y pulsa **Ejecutar**.
   2. El orquestador ejecuta la estrategia `IDemoScenario` contra `Secure.Api` o la configuración endurecida.
-  3. El sistema captura la evidencia segura (p. ej., `ProblemDetails` RFC 9457 sin stack trace, `404 Not Found` para Swagger UI en producción, `429 Too Many Requests` en la 6.ª solicitud, `401 Unauthorized` ante JWT con audiencia inválida y metadata del Secret Manager offline sin exponer el valor).
+  3. El sistema captura la evidencia segura (p. ej., `ProblemDetails` RFC 9457 sin stack trace, `404 Not Found` para Swagger UI, `429 Too Many Requests` en la 6.ª solicitud, `403 Forbidden` ante una compra sin `giftcards.purchase` y metadata del Secret Manager offline sin exponer el valor).
   4. Se registra el `AuditEvent` encadenado en PostgreSQL y se notifica la finalización por SignalR.
 - **Flujos alternativos / Excepciones:**
   - *A1 — Concurrencia:* Si hay una ejecución en curso, devuelve `409 Conflict`.

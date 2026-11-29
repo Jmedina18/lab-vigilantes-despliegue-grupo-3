@@ -26,6 +26,7 @@
 | `POST` | `/api/v1/executions/{id}/cancel` | `/api/v1/runs/{runId}/cancel` | `Presenter` | Cancelar una ejecución en curso. |
 | `POST` | `/api/v1/lab/reset` | `/api/v1/scenarios/{id}/reset` | `Presenter` | Reiniciar un escenario específico o la totalidad del laboratorio al estado `Ready`. |
 | `GET` | `/api/v1/audit/events` | `/api/v1/audit-events` | `Viewer` | Consultar eventos de auditoría con filtros (`scenarioId`, `severity`, `mode`, `correlationId`). |
+| `GET` | `/api/v1/audit/events/download` | — | `Viewer` | Descargar la bitácora completa sanitizada en JSON o CSV (`?format=json|csv`). |
 | `GET` | `/api/v1/audit/integrity` | — | `Viewer` | Verificar matemáticamente la cadena de hashes SHA-256 en PostgreSQL. |
 | `GET` | `/api/v1/alerts` | — | `Viewer` | Consultar alertas de seguridad activas y reconocidas (deduplicadas). |
 | `POST` | `/api/v1/alerts/{id}/acknowledge` | — | `Presenter` | Reconocer una alerta activa (`Acknowledged`) y registrar el evento de auditoría. |

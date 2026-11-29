@@ -29,7 +29,7 @@ Esta matriz unifica las pruebas `UT-01..03`, `IT-01..07`, `E2E-01` y `SEC-01..04
 | **T-007** | — | Integración | Detección de cabeceras HTTP inseguras (`Server` / `X-Powered-By`) vs. respuesta endurecida | Alerta `SEC-HTTP-002` en vulnerable; cabeceras suprimidas en seguro |
 | **T-008** | — | Integración | Errores HTTP detallados (stack trace sintético) vs. RFC 9457 `ProblemDetails` | Alerta `SEC-HTTP-001` en vulnerable; JSON RFC 9457 sanitizado en seguro |
 | **T-009** | IT-04 | Integración | Rate limiting: 5 solicitudes dentro del umbral y 6.ª solicitud en ventana de 10 s | Solicitudes 1..5 devuelven `200 OK`; 6.ª devuelve `429 Too Many Requests` y alerta `SEC-RATE-001` |
-| **T-010** | IT-05 | Integración | Validación JWT Bearer ante token sintético con firma, `issuer`, `audience` o expiración inválida | Rechazo con `401 Unauthorized`, alerta `SEC-AUTH-001` y token redactado en logs |
+| **T-010** | IT-05 | Integración | Autorización funcional de compra con JWT válido de bajo privilegio | Vulnerable crea compra sintética (`201`); Secure bloquea por `MissingRequiredScope` (`403`); `SEC-AUTH-001` y token redactado |
 | **T-011** | SEC-04 | Unitaria / Seg. | Detección de secreto ficticio en configuración vs. `ISecretProvider` respaldado por `CloudEmulator.Api` | Alerta crítica `SEC-SECRET-001`; identidad y versión verificables; cero secretos reales o valores enviados al navegador |
 | **T-012** | SEC-01..03 | Integración / Seg. | Evaluación de reportes de dependencias (NuGet Audit, Dependency-Check, SBOM, Trivy) | Alerta `SEC-DEP-001` ante paquete sobre umbral CVSS; verificación en modo seguro |
 | **T-013** | IT-06 | Infraestructura | Aislamiento de puertos y redes Docker (`127.0.0.1` y redes `internal: true`, BD sin puerto host) | Alerta `SEC-PORT-001` / `SEC-DB-001` en topología vulnerable; cero puertos internos expuestos en modo seguro |
@@ -52,6 +52,8 @@ Esta matriz unifica las pruebas `UT-01..03`, `IT-01..07`, `E2E-01` y `SEC-01..04
 
 **Línea base verificada el 2026-11-28:** 35/35 pruebas aprobadas, compilación con 0 advertencias y 0 errores.
 
+`dotnet test` imprime al final el resumen de cobertura por suite mediante `Directory.Solution.targets`. `scripts/test-all.ps1` funciona offline reutilizando los binarios existentes, ejecuta las cinco suites, genera TRX y presenta al final el nombre y resultado real de cada caso agrupado por proyecto. `-Build` solicita recompilación y `-Restore` queda reservado para la preparación inicial con acceso a NuGet; ambos son opcionales.
+
 1. **100% de aprobación** en las pruebas automatizadas ejecutadas mediante `dotnet test`.
 2. **Cero advertencias de compilación** (`TreatWarningsAsErrors=true`).
 3. **Cobertura mínima objetivo del 80%** en las capas `Domain` y `Application`.
@@ -64,7 +66,7 @@ Esta matriz unifica las pruebas `UT-01..03`, `IT-01..07`, `E2E-01` y `SEC-01..04
 
 | Ejecutor | Prueba Automatizada | Validación Exacta |
 | --- | --- | --- |
-| `HttpScenarioExecutor` (`MOD-02`, `MOD-04`, `MOD-06`, `MOD-08`) | `Orchestrator_ExecutesAll10Scenarios_AgainstRealDemoPlaneAndArtifacts...` + `HttpScenarioExecutor_RejectsArbitraryHosts_AndArbitraryPaths` | Error: stack trace + headers (`Server`, `X-Powered-By`) vs. RFC 9457 `ProblemDetails` + `nosniff`. Swagger: `200` vs. `404`. JWT: `200` vs. `401`. Secretos: configuración vulnerable vs. metadata obtenida con identidad desde `CloudEmulator.Api`. Rechaza hosts/rutas no permitidos. |
+| `HttpScenarioExecutor` (`MOD-02`, `MOD-04`, `MOD-06`, `MOD-08`) | `Orchestrator_ExecutesAll10Scenarios_AgainstRealDemoPlaneAndArtifacts...` + `HttpScenarioExecutor_RejectsArbitraryHosts_AndArbitraryPaths` | Error: stack trace + headers vs. RFC 9457. Swagger: `200` vs. `404`. JWT/autorización: compra Stripe sintética `201` vs. `403`. Secretos: configuración vulnerable vs. Secret Manager. Rechaza hosts/rutas no permitidos. |
 | `BurstHttpScenarioExecutor` (`MOD-05`) | `Orchestrator_ExecutesAll10Scenarios...` (`rate-limiting`) | Un `POST` de control dispara 6 `GET` reales a `/demo/rate-limit`: `200×6` en `Vulnerable.Api` vs. `200×5 + 429` en `Secure.Api`; `requestsSent=6` y la lista `statuses` proceden de respuestas reales. |
 | `ConfigurationAnalysisExecutor` (`MOD-03`, `MOD-09`) | `Orchestrator_ExecutesAll10Scenarios...` (`docker-exposed-ports`, `cicd-pipeline-gate`) | Inspección real de `compose.yaml` (`internal: true`, `127.0.0.1`) y `.github/workflows/*.yml` (`permissions: contents: read`, SHA pinning de 40 caracteres). Origen: `ConfigurationAnalysis`. |
 | `ArtifactInspectionExecutor` (`MOD-07`) | `Orchestrator_ExecutesAll10Scenarios...` (`dependency-vulnerability-scan`) | Inspección de `evidence/samples/nuget-audit.json`, `dependency-check.json`, `sbom.spdx.json` y `trivy-image.json`. Origen: `Fixture`. |

@@ -714,11 +714,40 @@ body {
     border-radius: 6px;
     background-color: var(--soc-bg-panel);
     border: 1px solid var(--soc-border);
-    cursor: pointer;
+    cursor: default;
 }
 
 .soc-checklist-row.row-completed {
     border-color: var(--soc-accent-green);
+}
+
+.soc-check-status {
+    min-width: 5.5rem;
+    padding: 0.3rem 0.45rem;
+    border: 1px solid var(--soc-border);
+    border-radius: 4px;
+    font-family: var(--soc-font-mono);
+    font-size: 0.72rem;
+    font-weight: 800;
+    text-align: center;
+}
+
+.soc-check-status.status-pass {
+    color: var(--soc-accent-green);
+    border-color: var(--soc-accent-green);
+    background: rgba(16, 185, 129, 0.1);
+}
+
+.soc-check-status.status-fail {
+    color: var(--soc-accent-red);
+    border-color: var(--soc-accent-red);
+    background: rgba(239, 68, 68, 0.1);
+}
+
+.soc-check-status.status-pendiente {
+    color: var(--soc-accent-amber);
+    border-color: var(--soc-accent-amber);
+    background: rgba(245, 158, 11, 0.1);
 }
 
 .soc-table {

@@ -1,4 +1,8 @@
+using System.Diagnostics;
+using System.Net.Http.Json;
+using System.Text.Json;
 using System.Threading.RateLimiting;
+using Demo.Contracts;
 using Microsoft.AspNetCore.RateLimiting;
 using SyntheticData;
 
@@ -18,6 +22,11 @@ builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
+builder.Services.AddHttpClient("AuditControlPlane", client =>
+{
+    client.BaseAddress = new Uri(builder.Configuration["AuditSink:BaseUrl"] ?? "http://127.0.0.1:5100");
+    client.Timeout = TimeSpan.FromSeconds(2);
+});
 builder.Services.AddHttpClient("CloudEmulator", client =>
 {
     client.BaseAddress = new Uri(builder.Configuration["CloudEmulator:BaseUrl"] ?? "http://127.0.0.1:5103");
@@ -71,6 +80,33 @@ app.Use(async (context, next) =>
         return Task.CompletedTask;
     });
     await next();
+});
+
+// Registra llamadas HTTP directas (curl/Postman) sin duplicar las ejecutadas por ScenarioOrchestrator.
+app.Use(async (context, next) =>
+{
+    var correlationId = context.Request.Headers.TryGetValue("X-Correlation-ID", out var rawCorrelationId) &&
+        Guid.TryParse(rawCorrelationId, out var parsedCorrelationId)
+            ? parsedCorrelationId
+            : Guid.NewGuid();
+    context.Response.Headers["X-Correlation-ID"] = correlationId.ToString("D");
+
+    var stopwatch = Stopwatch.StartNew();
+    await next();
+    stopwatch.Stop();
+
+    if (builder.Configuration.GetValue<bool>("AuditSink:Enabled") &&
+        !context.Request.Path.StartsWithSegments("/health") &&
+        !context.Request.Headers.ContainsKey("X-Lab-Audit-Origin"))
+    {
+        await TryRecordDirectRequestAsync(
+            context,
+            correlationId,
+            "Secure",
+            stopwatch.ElapsedMilliseconds,
+            context.RequestServices.GetRequiredService<IHttpClientFactory>(),
+            context.RequestServices.GetRequiredService<ILoggerFactory>());
+    }
 });
 
 // 3. Global ExceptionHandler middleware returning sanitized RFC 9457 ProblemDetails (zero stack trace or DB disclosure)
@@ -129,6 +165,70 @@ app.MapGet("/demo/protected", (HttpContext httpContext) =>
     return Results.Ok(new { access = "Granted by Secure.Api (Strict JWT Validation)" });
 });
 
+// 5b. La compra requiere autenticación estricta y el permiso giftcards.purchase.
+app.MapPost("/demo/gift-cards/purchase", (GiftCardPurchaseRequest purchase, HttpContext httpContext) =>
+{
+    var auth = httpContext.Request.Headers.Authorization.ToString();
+    var token = auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+        ? auth["Bearer ".Length..].Trim()
+        : string.Empty;
+
+    var (isValid, reason) = SyntheticLabDefaults.ValidateSyntheticJwt(
+        token,
+        validateIssuer: true,
+        validateAudience: true,
+        validateLifetime: true);
+
+    if (!isValid)
+    {
+        return Results.Json(new
+        {
+            type = "https://demo.local/problems/invalid-jwt",
+            title = "Token JWT rechazado por validación estricta.",
+            status = 401,
+            reason,
+            ruleId = "SEC-AUTH-001"
+        }, statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    var canPurchase = SyntheticLabDefaults.HasSyntheticClaim(
+        token,
+        "scope",
+        SyntheticLabDefaults.GiftCardPurchaseScope);
+
+    if (!canPurchase)
+    {
+        return Results.Json(new
+        {
+            type = "https://demo.local/problems/insufficient-privileges",
+            title = "El usuario autenticado no tiene permiso para comprar tarjetas de regalo.",
+            status = 403,
+            reason = "MissingRequiredScope",
+            requiredScope = SyntheticLabDefaults.GiftCardPurchaseScope,
+            observedScope = "catalog.read",
+            paymentProcessed = false,
+            ruleId = "SEC-AUTH-001"
+        }, statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    var stripeResult = SyntheticStripeGateway.PurchaseGiftCard(
+        purchase.Amount,
+        purchase.Currency,
+        purchase.Recipient);
+
+    return Results.Json(new
+    {
+        stripeResult.Status,
+        stripeResult.PaymentProvider,
+        stripeResult.PaymentIntentId,
+        stripeResult.GiftCardReference,
+        stripeResult.Amount,
+        stripeResult.Currency,
+        stripeResult.Recipient,
+        authorizationCheck = "PASSED"
+    }, statusCode: StatusCodes.Status201Created);
+});
+
 // 6. Secret resolved from the isolated local Secret Manager emulator.
 // The secret value is consumed only by Secure.Api and is never returned to the presentation UI.
 app.MapGet("/demo/secret-status", async (
@@ -180,9 +280,67 @@ app.MapGet("/health/live", () => Results.Ok(new { status = "Healthy", plane = "D
 
 app.Run();
 
+static async Task TryRecordDirectRequestAsync(
+    HttpContext context,
+    Guid correlationId,
+    string mode,
+    long durationMs,
+    IHttpClientFactory httpClientFactory,
+    ILoggerFactory loggerFactory)
+{
+    try
+    {
+        var path = context.Request.Path.Value ?? "/";
+        var actor = context.Request.Headers.UserAgent.ToString().StartsWith("curl/", StringComparison.OrdinalIgnoreCase)
+            ? "curl-client"
+            : "external-http-client";
+        var request = new RecordAuditEventRequestDto(
+            Guid.Parse("11111111-1111-1111-1111-111111111111"),
+            correlationId,
+            actor,
+            "DirectHttpRequestObserved",
+            ResolveScenarioId(path),
+            mode,
+            mode == "Vulnerable" && context.Response.StatusCode >= 500 ? "High" : "Info",
+            null,
+            context.Response.StatusCode,
+            Math.Max(1L, durationMs),
+            null,
+            JsonSerializer.Serialize(new
+            {
+                method = context.Request.Method,
+                path,
+                statusCode = context.Response.StatusCode,
+                source = "direct-http-client"
+            }),
+            false);
+
+        var client = httpClientFactory.CreateClient("AuditControlPlane");
+        using var response = await client.PostAsJsonAsync("/api/v1/audit/events", request);
+        response.EnsureSuccessStatusCode();
+    }
+    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+    {
+        loggerFactory.CreateLogger("DirectRequestAudit")
+            .LogWarning("No se pudo registrar la solicitud directa en Presentation.Api: {Message}", ex.Message);
+    }
+}
+
+static string ResolveScenarioId(string path) => path.ToLowerInvariant() switch
+{
+    "/demo/error" => "http-error-disclosure",
+    "/demo/rate-limit" => "rate-limiting",
+    "/demo/protected" => "jwt-validation",
+    "/demo/gift-cards/purchase" => "jwt-validation",
+    "/demo/secret-status" => "secrets-management",
+    "/openapi/v1.json" or "/swagger/index.html" => "swagger-exposure",
+    _ => "direct-http-request"
+};
+
 namespace Secure.Api
 {
     public sealed class SecureApiMarker;
 }
 
 internal sealed record SecretValueResponse(string Name, int Version, string Value, string Classification);
+internal sealed record GiftCardPurchaseRequest(decimal Amount, string Currency, string Recipient);

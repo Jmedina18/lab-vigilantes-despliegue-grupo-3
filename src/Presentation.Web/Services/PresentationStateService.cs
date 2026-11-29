@@ -313,6 +313,22 @@ public sealed class PresentationStateService
             CheckedAtUtc: DateTimeOffset.UtcNow);
     }
 
+    public async Task<AuditIntegrityReportDto> TamperLatestAuditEventForDemoAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var client = _httpClientFactory.CreateClient("ControlPlaneApi");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/audit/tamper-demo");
+        request.Headers.Add("X-Lab-Confirmation", "ALTERAR-AUDITORIA");
+        using var response = await client.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        await RefreshFromControlApiAsync(cancellationToken);
+        var report = await client.GetFromJsonAsync<AuditIntegrityReportDto>(
+            "/api/v1/audit/integrity",
+            cancellationToken);
+        return report ?? throw new InvalidOperationException("La API no devolvió el reporte de integridad.");
+    }
+
     public void ResetLab()
     {
         IsAuditDegraded = false;
@@ -380,13 +396,13 @@ public sealed class PresentationStateService
             "Evidencia real desde contenedores internos + Estrategias cerradas IDemoScenario + Origen etiquetado",
             "El laboratorio demuestra cómo las decisiones de arquitectura y despliegue crean, amplifican, detectan o contienen el riesgo.",
             new(
-                "McHire / Paradox.ai & Asahi Group Holdings",
-                "2025–2026",
-                "En McHire (2025), una cuenta de prueba olvidada en producción con credenciales triviales (123456:123456) se combinó con un control de acceso roto (IDOR) sobre expedientes de candidatos. En Asahi Group (2025–2026), un equipo de red expuesto y la falta de segmentación interna permitieron movimiento lateral y despliegue de ransomware sobre servidores centrales.",
-                "McHire fue descubierto por investigadores externos (Ian Carroll y Sam Curry) en junio de 2025 al inspeccionar la superficie web productiva. En Asahi Group, la intrusión se manifestó el 29 de septiembre de 2025 con el cifrado de sistemas centrales, obligando a desconectar enlaces VPN y WAN de ~300 sedes.",
-                "En McHire se confirmó la visualización controlada de 5 registros por los investigadores para demostrar el fallo. En Asahi Group se paralizó la recepción automatizada de pedidos en Japón (operación manual hasta febrero de 2026) y se confirmó la exposición de datos de 5,117 empleados y 110,396 contactos de socios comerciales.",
-                "En McHire, el parámetro secuencial lead_id abarcaba más de 64 millones de expedientes históricos de postulantes a nivel global. En Asahi Group, el incidente afectó la logística nacional de ~300 instalaciones e impactó los ingresos trimestrales domésticos (80%–90% interanual).",
-                "Distinguir siempre entre daño confirmado y radio de exposición potencial (Blast Radius), y verificar cada despliegue con controles preventivos (hardening, segmentación), detectivos (telemetría, alertas deterministas) y de recuperación (fail-closed, rollback)."),
+                "OWASP · NIST · CIS · RFC 9457 · TOGAF",
+                "Guías y marcos de referencia",
+                "OWASP Top 10 2021 aporta A05 (configuración incorrecta), A06 (componentes vulnerables) y A09 (fallas de registro y monitoreo). El laboratorio también utiliza OWASP Dependency-Check, NIST SP 800-218 SSDF, CIS Docker Benchmark y RFC 9457. TOGAF complementa estos controles con gobierno, gestión del riesgo y resiliencia de la arquitectura empresarial.",
+                "Para mantener una arquitectura empresarial resiliente es necesario evaluar continuamente los recursos expuestos, las configuraciones del sistema, las dependencias, los secretos, los registros y cada despliegue. En este laboratorio esas revisiones producen evidencia repetible y alertas verificables.",
+                "La implementación combina controles preventivos, detectivos y de recuperación: hardening HTTP, segmentación de redes, TLS, gestión de secretos, análisis de dependencias, auditoría con integridad SHA-256, respaldos y validaciones automatizadas antes de producción.",
+                "El propósito es reducir el riesgo residual al mínimo razonable, anticipar fallas y limitar su impacto. Las matrices de riesgo y los planes de contingencia ayudan a priorizar controles, reducir superficies de exposición y sostener la continuidad de la institución.",
+                "La resiliencia no depende de un control aislado: surge al integrar estándares, revisiones constantes, evidencia técnica y planes de respuesta dentro del ciclo completo de arquitectura y despliegue."),
             "", "", "Conceptual", "Reconocimiento de superficie de ataque por errores de configuración y despliegue."),
 
         new("MOD-01", "MOD-01", "Arquitectura: Control Plane vs. Demo Plane", "/architecture", "Defense in Depth & Isolation", null, SecurityRuleIds.AuditIntegrityOrWriterDegraded,
@@ -401,8 +417,8 @@ public sealed class PresentationStateService
                 "2026",
                 "Consolas de administración, diagnóstico o laboratorios de seguridad que ejecutan comandos shell arbitrarios enviados desde el navegador, montan el Docker Socket (/var/run/docker.sock) o permiten solicitudes HTTP hacia destinos libres (SSRF).",
                 "Pruebas automatizadas de arquitectura (Architecture.Tests) que inspeccionan el grafo de referencias MSBuild/Assembly en tiempo de compilación y pruebas negativas en Integration.Tests que verifican el rechazo de hosts y rutas fuera de la lista blanca.",
-                "En arquitecturas sin separación de planos, un error en la herramienta de prueba compromete directamente al servidor anfitrión o a la base de datos de auditoría. Con la separación Control Plane / Demo Plane, se garantiza cero acoplamiento entre Presentation.Web, PostgreSQL y las APIs de demostración.",
-                "Si un panel de diagnóstico monta el Docker Socket o acepta comandos libres, el radio de impacto equivale a acceso root completo sobre el host físico y todos sus contenedores.",
+                "La solución separa el Control Plane del Demo Plane. El navegador solo envía ScenarioId y Mode; Presentation.Api selecciona una estrategia IDemoScenario registrada y consulta servicios permitidos dentro de redes Docker internas, sin exponer PostgreSQL ni ejecutar comandos arbitrarios.",
+                "El objetivo es confinar cualquier fallo al entorno de demostración: sin Docker Socket, sin destinos HTTP libres, sin acceso directo del navegador a la base de datos y con una superficie publicada limitada a loopback.",
                 "Diseñar el orquestador bajo el patrón Estrategia Cerrada (IDemoScenario): el cliente solo solicita identificadores registrados y los ejecutores operan dentro de redes Docker internal:true sin salida a Internet."),
             "", "", "ArchitectureBoundary", "Impedir SSRF y ejecución remota de comandos mediante estrategias cerradas IDemoScenario."),
 
@@ -486,25 +502,25 @@ public sealed class PresentationStateService
             "BurstHttpScenarioExecutor (REAL)",
             "Abuso de endpoints por fuerza bruta, enumeración o agotamiento de recursos sin estrangulamiento HTTP 429."),
 
-        new("MOD-06", "MOD-06", "Autenticación JWT Bearer vs. OAuth 2.0", "/authentication", "Authentication & Token Validation (Lab 1)", "jwt-validation", SecurityRuleIds.JwtValidationFailure,
-            "JWT es un formato de token; OAuth 2.0 es un protocolo de autorización. Una API ASP.NET Core debe validar firma, emisor (issuer), audiencia (audience) y expiración de cada JWT Bearer recibido, respondiendo 401 ante credenciales inválidas.",
-            "builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)\n    .AddJwtBearer(options =>\n    {\n        options.TokenValidationParameters = new TokenValidationParameters\n        {\n            ValidateIssuerSigningKey = true,\n            IssuerSigningKey = signingKey,\n            ValidateIssuer = false,   // No verifica la autoridad emisora (iss)\n            ValidateAudience = false, // Acepta tokens emitidos para otro cliente (aud)\n            ValidateLifetime = false  // Acepta tokens expirados (exp)\n        };\n    });",
-            "builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)\n    .AddJwtBearer(options =>\n    {\n        options.TokenValidationParameters = new TokenValidationParameters\n        {\n            ValidateIssuerSigningKey = true,\n            IssuerSigningKey = signingKey,\n            ValidateIssuer = true,\n            ValidIssuer = builder.Configuration[\"Authentication:ValidIssuer\"],\n            ValidateAudience = true,\n            ValidAudience = builder.Configuration[\"Authentication:ValidAudience\"],\n            ValidateLifetime = true,\n            ClockSkew = TimeSpan.Zero\n        };\n    });",
-            "Mismo JWT sintético (aud=untrusted-external-client) contra Vulnerable.Api -> HTTP 200 OK (Aceptado indebidamente)",
-            "Mismo JWT sintético (aud=untrusted-external-client) contra Secure.Api -> HTTP 401 Unauthorized + Token redactado en logs",
-            "Validar firma, issuer, audience y expiración, y jamás registrar el token JWT completo en la base de datos de auditoría.",
+        new("MOD-06", "MOD-06", "JWT y Escalada de Privilegios (Stripe Sintético)", "/authentication", "OWASP A01: Broken Access Control · JWT (Lab 1)", "jwt-validation", SecurityRuleIds.JwtValidationFailure,
+            "Un JWT válido autentica al usuario, pero no autoriza todas las funciones. La prueba usa un Customer con scope catalog.read e intenta comprar una tarjeta de regalo de USD 25 mediante un emulador Stripe offline. La operación exige giftcards.purchase.",
+            "// Vulnerable.Api: autentica, pero no autoriza la función\napp.MapPost(\"/demo/gift-cards/purchase\", purchase =>\n{\n    // Falta comprobar scope=giftcards.purchase\n    return StripeSandboxEmulator.CreateGiftCard(purchase);\n});",
+            "// Secure.Api: autenticación + autorización por privilegio\nif (!User.HasClaim(\"scope\", \"giftcards.purchase\"))\n{\n    return Results.Forbid(); // HTTP 403\n}\nreturn StripeSandboxEmulator.CreateGiftCard(purchase);",
+            "Customer con scope=catalog.read compra una tarjeta de regalo sin autorización -> HTTP 201 Created + SEC-AUTH-001",
+            "El mismo JWT válido no posee giftcards.purchase; Secure.Api bloquea antes de procesar el pago -> HTTP 403 Forbidden",
+            "Autenticación responde quién es el usuario; autorización decide qué puede hacer. Cada operación sensible debe comprobar rol o scope, aunque el JWT sea válido.",
             new(
                 "PingCAP Security Incident & Reutilización Transversal de Tokens",
                 "Septiembre–Octubre 2026",
-                "En el incidente divulgado por PingCAP en octubre de 2026, actores externos utilizaron credenciales comprometidas de una cuenta de servicio entre el 9 de septiembre y el 7 de octubre de 2026 para acceder a sistemas corporativos internos. En APIs ASP.NET Core, este riesgo se amplifica cuando 'TokenValidationParameters' verifica la firma pero deshabilita 'ValidateAudience', 'ValidateIssuer' o 'ValidateLifetime', aceptando tokens emitidos para otro servicio o audiencia ('aud=untrusted-external-client').",
-                "En PingCAP, el acceso anómalo fue detectado mediante investigación forense interna y monitoreo de cuentas de servicio, procediendo a la revocación inmediata de las credenciales afectadas. En el laboratorio, Secure.Api valida estrictamente el claim 'aud', rechaza el token con HTTP 401 Unauthorized y genera la alerta SEC-AUTH-001.",
-                "En PingCAP se confirmó el acceso no autorizado a información de clientes en sistemas internos, repositorios de código fuente y claves de API cifradas (confirmándose que las bases de datos productivas TiDB de clientes no fueron comprometidas). En Vulnerable.Api, el mismo JWT con audiencia externa recibe HTTP 200 OK.",
-                "Reutilización transversal de tokens (Cross-Service Token Replay) entre microservicios que comparten proveedor de identidad (IdP), permitiendo que un token obtenido en un servicio periférico de bajo privilegio sea aceptado por APIs críticas de pagos o administración.",
-                "Validar siempre firma criptográfica, Issuer ('iss'), Audience ('aud') y expiración ('exp') con 'ClockSkew = TimeSpan.Zero', acotar el alcance de cuentas de servicio y redactar cualquier token Bearer ('[REDACTED]') antes de persistir eventos de auditoría."),
+                "En el incidente divulgado por PingCAP, actores externos utilizaron credenciales comprometidas de una cuenta de servicio para acceder a sistemas internos. Una identidad válida causa más daño cuando las funciones sensibles no verifican privilegios específicos.",
+                "El monitoreo de cuentas de servicio y la revisión de accesos permitieron detectar el uso anómalo. En el laboratorio, Secure.Api verifica el scope giftcards.purchase y registra SEC-AUTH-001 cuando un Customer intenta comprar sin permiso.",
+                "El laboratorio demuestra una consecuencia concreta: Vulnerable.Api procesa una compra Stripe sintética y crea una tarjeta de regalo por USD 25 para un usuario con scope catalog.read.",
+                "Sin autorización por función, cualquier cuenta autenticada puede alcanzar operaciones de pagos, administración o emisión de valor reservadas para identidades privilegiadas.",
+                "Validar firma, issuer, audience y expiración autentica el token; comprobar rol o scope en cada operación sensible evita la escalada de privilegios. El Bearer nunca debe persistirse en logs."),
             LabCurlCommands.ExecuteScenario("jwt-validation", "Vulnerable"),
             LabCurlCommands.ExecuteScenario("jwt-validation", "Secure"),
             "HttpScenarioExecutor (REAL)",
-            "Reutilización transversal de un token JWT válido emitido para otro cliente/audiencia cuando ValidateAudience está deshabilitado."),
+            "Escalada funcional: un Customer autenticado intenta ejecutar una operación de compra sin el scope giftcards.purchase."),
 
         new("MOD-07", "MOD-07", "Dependencias, SBOM y Supply Chain", "/dependencies", "OWASP A06:2021 — Vulnerable and Outdated Components", "dependency-vulnerability-scan", SecurityRuleIds.VulnerableDependencyDetected,
             "En .NET 10 ejecutamos 'dotnet package list --vulnerable --include-transitive' junto con OWASP Dependency-Check, SBOM (SPDX) y Trivy. El ejecutor inspecciona los artefactos locales en evidence/samples/ para garantizar operación offline honesta.",
@@ -597,8 +613,8 @@ public sealed class PresentationStateService
                 "Cuando se modifica cualquier columna de un evento histórico en PostgreSQL, la verificación matemática falla de inmediato y dispara la alerta crítica SEC-LOG-001. Asimismo, cuando PostgreSQL entra en fallo, el sistema bloquea nuevas ejecuciones con HTTP 503 (AUDIT DEGRADED).",
                 "Pérdida total de validez forense, repudio de acciones críticas e imposibilidad de reconstruir la línea de tiempo de una intrusión si los logs pueden ser editados silenciosamente o si contienen tokens sin redactar.",
                 "Separar los logs operativos de diagnóstico de los eventos de auditoría de seguridad (AuditEvent), encadenar cada fila en PostgreSQL con SHA-256 y aplicar una política estricta Fail-Closed ante cualquier degradación del almacenamiento."),
-            LabCurlCommands.ExecuteScenario("audit-integrity", "Vulnerable"),
-            LabCurlCommands.ExecuteScenario("audit-integrity", "Secure"),
+            "curl.exe -i -X POST -H \"X-Lab-Confirmation: ALTERAR-AUDITORIA\" http://127.0.0.1:5080/api/v1/audit/tamper-demo",
+            "curl.exe -i http://127.0.0.1:5080/api/v1/audit/integrity",
             "AuditIntegrityExecutor (REAL)",
             "Manipulación o eliminación post-incidente de registros de auditoría para ocultar actividad maliciosa."),
 

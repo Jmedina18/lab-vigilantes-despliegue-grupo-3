@@ -57,15 +57,17 @@ public static class BuiltInDemoScenarios
 
         new HttpScenarioExecutor(
             id: "jwt-validation",
-            name: "Autenticación JWT Bearer: Validación Incompleta vs. Validación Estricta",
+            name: "JWT y privilegios: Compra de tarjeta de regalo con Stripe sintético",
             moduleId: "MOD-06",
-            relativePath: "/demo/protected",
+            relativePath: "/demo/gift-cards/purchase",
             vulnerableDisplayCommand: LabCurlCommands.ExecuteScenario("jwt-validation", "Vulnerable"),
             secureDisplayCommand: LabCurlCommands.ExecuteScenario("jwt-validation", "Secure"),
             vulnerableRuleId: SecurityRuleIds.JwtValidationFailure,
             secureRuleId: SecurityRuleIds.JwtValidationFailure,
             httpClientFactory: httpClientFactory,
-            attachUntrustedAudienceJwt: true),
+            attachLowPrivilegeGiftCardJwt: true,
+            httpMethod: HttpMethod.Post,
+            requestJson: "{\"amount\":25.00,\"currency\":\"USD\",\"recipient\":\"demo-recipient@example.invalid\"}"),
 
         new ArtifactInspectionExecutor(repoRoot: repoRoot),
 

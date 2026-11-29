@@ -50,8 +50,8 @@ public sealed class AlertRuleEngine
             [SecurityRuleIds.JwtValidationFailure] = new(
                 SecurityRuleIds.JwtValidationFailure,
                 SecuritySeverity.High,
-                "Anomalía de validación JWT Bearer detectada",
-                "Token JWT sintético con firma, emisor, audiencia o expiración inválida detectado en la demostración."),
+                "Intento de escalada de privilegios con JWT detectado",
+                "Un usuario autenticado intentó ejecutar la compra de una tarjeta de regalo sin el scope giftcards.purchase."),
             [SecurityRuleIds.VulnerableDependencyDetected] = new(
                 SecurityRuleIds.VulnerableDependencyDetected,
                 SecuritySeverity.High,
@@ -93,7 +93,8 @@ public sealed class AlertRuleEngine
             "DatabasePortExposed" => RuleCatalog[SecurityRuleIds.DatabasePortExposed],
             "SwaggerExposureDetected" => RuleCatalog[SecurityRuleIds.SwaggerExposedInProduction],
             "RateLimitThresholdTriggered" or "RateLimitMissingDetected" => RuleCatalog[SecurityRuleIds.RateLimitExceededOrMissing],
-            "JwtInvalidTokenDetected" or "JwtWeakValidationDetected" => RuleCatalog[SecurityRuleIds.JwtValidationFailure],
+            "JwtInvalidTokenDetected" or "JwtWeakValidationDetected" or
+            "GiftCardPrivilegeEscalationBlocked" or "GiftCardPrivilegeEscalationAllowed" => RuleCatalog[SecurityRuleIds.JwtValidationFailure],
             "VulnerableDependencyDetected" => RuleCatalog[SecurityRuleIds.VulnerableDependencyDetected],
             "SecretInConfigDetected" => RuleCatalog[SecurityRuleIds.SecretDetectedInConfiguration],
             "CiCdGateFailed" => RuleCatalog[SecurityRuleIds.CiCdSecurityGateFailed],

@@ -11,9 +11,23 @@
             <h1 class="soc-module-title">Auditoría Inmutable Encadenada y Modo Fail-Closed</h1>
         </div>
         <div class="soc-runner-actions">
+            <button class="soc-btn soc-btn-neutral" @onclick="RefreshEvents">
+                ↻ Actualizar bitácora
+            </button>
             <button class="soc-btn soc-btn-sec" @onclick="VerifyChain">
                 🔍 Verificar Cadena SHA-256
             </button>
+            <button class="soc-btn soc-btn-vuln"
+                    disabled="@(_isTampering || State.GetEvents().Count == 0)"
+                    @onclick="TamperLatestEvent">
+                @(_isTampering ? "Alterando..." : "⚠ Alterar último registro (demo)")
+            </button>
+            <a class="soc-btn soc-btn-neutral" href="/api/v1/audit/events/download?format=json" download>
+                ↓ Descargar JSON
+            </a>
+            <a class="soc-btn soc-btn-neutral" href="/api/v1/audit/events/download?format=csv" download>
+                ↓ Descargar CSV
+            </a>
         </div>
     </div>
 
@@ -33,9 +47,14 @@
         </div>
     }
 
+    @if (!string.IsNullOrWhiteSpace(_tamperMessage))
+    {
+        <div class="soc-callout @(_tamperFailed ? "callout-vuln" : "callout-secure")">@_tamperMessage</div>
+    }
+
     <div class="soc-card">
         <h2 class="soc-card-title">2. Bitácora de la sesión (espejo local para presentación)</h2>
-        <p class="soc-source-note">La verificación persistente de PostgreSQL corresponde al endpoint <code>/api/v1/audit/integrity</code>. Esta tabla refleja los eventos disponibles en la sesión Blazor.</p>
+        <p class="soc-source-note">La verificación persistente de PostgreSQL corresponde al endpoint <code>/api/v1/audit/integrity</code>. Use <strong>Actualizar bitácora</strong> después de ejecutar curl o Postman fuera del frontend.</p>
         @if (State.GetEvents().Count == 0)
         {
             <div class="soc-empty-box">Sin eventos registrados todavía.</div>
@@ -79,15 +98,46 @@
 
 @code {
     private Demo.Contracts.AuditIntegrityReportDto? _integrityReport;
+    private bool _isTampering;
+    private bool _tamperFailed;
+    private string? _tamperMessage;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         State.SetActiveModule("MOD-11");
+        await State.RefreshFromControlApiAsync();
+        _integrityReport = State.VerifyLocalChainIntegrity();
+    }
+
+    private async Task RefreshEvents()
+    {
+        await State.RefreshFromControlApiAsync();
         _integrityReport = State.VerifyLocalChainIntegrity();
     }
 
     private void VerifyChain()
     {
         _integrityReport = State.VerifyLocalChainIntegrity();
+    }
+
+    private async Task TamperLatestEvent()
+    {
+        _isTampering = true;
+        _tamperFailed = false;
+        _tamperMessage = null;
+        try
+        {
+            _integrityReport = await State.TamperLatestAuditEventForDemoAsync();
+            _tamperMessage = "Registro real alterado sin recalcular RecordHash. La cadena debe mostrar SEC-LOG-001.";
+        }
+        catch (Exception ex)
+        {
+            _tamperFailed = true;
+            _tamperMessage = ex.Message;
+        }
+        finally
+        {
+            _isTampering = false;
+        }
     }
 }

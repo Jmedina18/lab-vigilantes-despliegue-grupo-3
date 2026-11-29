@@ -53,7 +53,7 @@ public sealed class SecurityLabsIntegrationTests : IAsyncLifetime
     [InlineData("docker-exposed-ports", SecurityRuleIds.DatabasePortExposed, 200, 200, nameof(EvidenceOriginType.ConfigurationAnalysis))]
     [InlineData("swagger-exposure", SecurityRuleIds.SwaggerExposedInProduction, 200, 404, nameof(EvidenceOriginType.Real))]
     [InlineData("rate-limiting", SecurityRuleIds.RateLimitExceededOrMissing, 200, 429, nameof(EvidenceOriginType.Real))]
-    [InlineData("jwt-validation", SecurityRuleIds.JwtValidationFailure, 200, 401, nameof(EvidenceOriginType.Real))]
+    [InlineData("jwt-validation", SecurityRuleIds.JwtValidationFailure, 201, 403, nameof(EvidenceOriginType.Real))]
     [InlineData("dependency-vulnerability-scan", SecurityRuleIds.VulnerableDependencyDetected, 200, 200, nameof(EvidenceOriginType.Fixture))]
     [InlineData("secrets-management", SecurityRuleIds.SecretDetectedInConfiguration, 200, 200, nameof(EvidenceOriginType.Real))]
     [InlineData("cicd-pipeline-gate", SecurityRuleIds.CiCdSecurityGateFailed, 200, 200, nameof(EvidenceOriginType.ConfigurationAnalysis))]
@@ -201,6 +201,37 @@ public sealed class SecurityLabsIntegrationTests : IAsyncLifetime
         secValidJwtReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", validToken);
         var secValidJwtResp = await secClient.SendAsync(secValidJwtReq);
         Assert.Equal(HttpStatusCode.OK, secValidJwtResp.StatusCode);
+
+        // 4. Privilege escalation: a valid low-privilege Customer token cannot purchase gift cards.
+        var lowPrivilegeToken = SyntheticJwtProbeTokenBuilder.CreateLowPrivilegeGiftCardJwt();
+        var purchase = new { amount = 25.00m, currency = "USD", recipient = "demo-recipient@example.invalid" };
+
+        using var vulnPurchaseReq = new HttpRequestMessage(HttpMethod.Post, "/demo/gift-cards/purchase")
+        {
+            Content = JsonContent.Create(purchase)
+        };
+        vulnPurchaseReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", lowPrivilegeToken);
+        var vulnPurchaseResp = await vulnClient.SendAsync(vulnPurchaseReq);
+        Assert.Equal(HttpStatusCode.Created, vulnPurchaseResp.StatusCode);
+        Assert.Contains("StripeSandboxEmulator", await vulnPurchaseResp.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        using var secPurchaseReq = new HttpRequestMessage(HttpMethod.Post, "/demo/gift-cards/purchase")
+        {
+            Content = JsonContent.Create(purchase)
+        };
+        secPurchaseReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", lowPrivilegeToken);
+        var secPurchaseResp = await secClient.SendAsync(secPurchaseReq);
+        Assert.Equal(HttpStatusCode.Forbidden, secPurchaseResp.StatusCode);
+        Assert.Contains("MissingRequiredScope", await secPurchaseResp.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        var authorizedToken = SyntheticJwtProbeTokenBuilder.CreateAuthorizedGiftCardJwt();
+        using var authorizedPurchaseReq = new HttpRequestMessage(HttpMethod.Post, "/demo/gift-cards/purchase")
+        {
+            Content = JsonContent.Create(purchase)
+        };
+        authorizedPurchaseReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", authorizedToken);
+        var authorizedPurchaseResp = await secClient.SendAsync(authorizedPurchaseReq);
+        Assert.Equal(HttpStatusCode.Created, authorizedPurchaseResp.StatusCode);
     }
 
     private sealed class InMemoryDemoPlaneHttpClientFactory : IHttpClientFactory

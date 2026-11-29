@@ -147,36 +147,53 @@
         </div>
 
         <div class="soc-case-header">
-            <h2 class="soc-card-title">Caso Real Documentado: @Module.CaseStudy.IncidentTitle (@Module.CaseStudy.Year)
+            <h2 class="soc-card-title">
+                @if (IsIntroductionModule)
+                {
+                    <text>Documentación de apoyo y recursos utilizados en el laboratorio</text>
+                }
+                else if (IsArchitectureModule)
+                {
+                    <text>Recursos utilizados para el diseño y validación de la arquitectura</text>
+                }
+                else
+                {
+                    <text>Caso Real Documentado: @Module.CaseStudy.IncidentTitle (@Module.CaseStudy.Year)</text>
+                }
             </h2>
-            <SecurityBadge Code="INCIDENTE DOCUMENTADO" Label="CASO HISTÓRICO" Variant="warning" />
+            <SecurityBadge Code="@(IsIntroductionModule ? "RECURSOS UTILIZADOS" : IsArchitectureModule ? "RECURSO DE DISEÑO" : "INCIDENTE DOCUMENTADO")"
+                Label="@(IsIntroductionModule ? "MARCO DE REFERENCIA" : IsArchitectureModule ? "ARQUITECTURA SEGURA" : "CASO HISTÓRICO")" Variant="warning" />
         </div>
         <div class="soc-case-grid">
             <div class="soc-case-item">
-                <strong>Fallo Técnico</strong>
+                <strong>@(IsIntroductionModule ? "Recursos y marcos de referencia" : IsArchitectureModule ? "Riesgo de diseño" : "Fallo Técnico")</strong>
                 <p>@Module.CaseStudy.TechnicalFailure</p>
             </div>
             <div class="soc-case-item">
-                <strong>Detección</strong>
+                <strong>@(IsArchitectureModule ? "Validación aplicada" : "Detección")</strong>
                 <p>@Module.CaseStudy.DetectionMethod</p>
             </div>
             <div class="soc-case-item">
-                <strong>Daño Confirmado</strong>
+                <strong>@(IsIntroductionModule ? "Implementación" : IsArchitectureModule ? "Implementación segura" : "Daño Confirmado")</strong>
                 <p>@Module.CaseStudy.ConfirmedImpact</p>
             </div>
             <div class="soc-case-item">
-                <strong>Alcance Potencial (Blast Radius)</strong>
+                <strong>@(IsIntroductionModule ? "Resultado, alcance y propósito" : IsArchitectureModule ? "Objetivo de contención" : "Alcance Potencial (Blast Radius)")</strong>
                 <p>@Module.CaseStudy.PotentialBlastRadius</p>
             </div>
         </div>
         <div class="soc-takeaway-box">
-            <strong>Lección Arquitectónica:</strong> @Module.CaseStudy.ArchitecturalLesson
+            <strong>@(IsIntroductionModule ? "Conclusión arquitectónica:" : IsArchitectureModule ? "Decisión arquitectónica:" : "Lección Arquitectónica:")</strong>
+            @Module.CaseStudy.ArchitecturalLesson
         </div>
     </section>
 </div>
 
 @code {
     [Parameter, EditorRequired] public PresentationModuleDto Module { get; set; } = default!;
+
+    private bool IsIntroductionModule => Module.Id == "MOD-00";
+    private bool IsArchitectureModule => Module.Id == "MOD-01";
 
     private ScenarioExecutionResponseDto? _vulnerableRun;
     private ScenarioExecutionResponseDto? _secureRun;

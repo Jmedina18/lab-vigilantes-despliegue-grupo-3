@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Application.Contracts;
@@ -27,6 +28,7 @@ public sealed class HttpScenarioExecutor : IDemoScenario
         "/demo/error",
         "/swagger/index.html",
         "/demo/protected",
+        "/demo/gift-cards/purchase",
         "/demo/secret-status",
         "/health/live"
     };
@@ -37,7 +39,9 @@ public sealed class HttpScenarioExecutor : IDemoScenario
     private readonly string _secureDisplayCommand;
     private readonly string? _vulnerableRuleId;
     private readonly string? _secureRuleId;
-    private readonly bool _attachUntrustedAudienceJwt;
+    private readonly bool _attachLowPrivilegeGiftCardJwt;
+    private readonly HttpMethod _httpMethod;
+    private readonly string? _requestJson;
 
     public string Id { get; }
     public string Name { get; }
@@ -53,7 +57,9 @@ public sealed class HttpScenarioExecutor : IDemoScenario
         string? vulnerableRuleId,
         string? secureRuleId,
         IHttpClientFactory httpClientFactory,
-        bool attachUntrustedAudienceJwt = false)
+        bool attachLowPrivilegeGiftCardJwt = false,
+        HttpMethod? httpMethod = null,
+        string? requestJson = null)
     {
         if (!AllowedPaths.Contains(relativePath))
         {
@@ -69,7 +75,9 @@ public sealed class HttpScenarioExecutor : IDemoScenario
         _vulnerableRuleId = vulnerableRuleId;
         _secureRuleId = secureRuleId;
         _httpClientFactory = httpClientFactory;
-        _attachUntrustedAudienceJwt = attachUntrustedAudienceJwt;
+        _attachLowPrivilegeGiftCardJwt = attachLowPrivilegeGiftCardJwt;
+        _httpMethod = httpMethod ?? HttpMethod.Get;
+        _requestJson = requestJson;
     }
 
     public ScenarioCommand GetCommand(SecurityMode mode) =>
@@ -91,13 +99,22 @@ public sealed class HttpScenarioExecutor : IDemoScenario
         var command = GetCommand(context.Mode);
         var sw = Stopwatch.StartNew();
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, _relativePath);
+        using var request = new HttpRequestMessage(_httpMethod, _relativePath);
         request.Headers.Add("X-Correlation-ID", context.CorrelationId.ToString("D"));
-
-        if (_attachUntrustedAudienceJwt)
+        request.Headers.Add("X-Lab-Audit-Origin", "ScenarioOrchestrator");
+        if (!string.IsNullOrWhiteSpace(_requestJson))
         {
-            var token = SyntheticJwtProbeTokenBuilder.CreateUntrustedAudienceJwt();
+            request.Content = new StringContent(_requestJson, Encoding.UTF8, "application/json");
+        }
+
+        string? syntheticJwtFingerprint = null;
+
+        if (_attachLowPrivilegeGiftCardJwt)
+        {
+            var token = SyntheticJwtProbeTokenBuilder.CreateLowPrivilegeGiftCardJwt();
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            syntheticJwtFingerprint = Convert.ToHexString(
+                SHA256.HashData(Encoding.UTF8.GetBytes(token)))[..12].ToLowerInvariant();
         }
 
         using var response = await client.SendAsync(request, cancellationToken);
@@ -121,6 +138,16 @@ public sealed class HttpScenarioExecutor : IDemoScenario
         var gatewayHeaders = BuildGatewayDisplayHeaders(headerDict, context.CorrelationId);
         var stdout = new StringBuilder();
         stdout.AppendLine($"PS C:\\Vigilantes> {command.DisplayCommand}");
+        if (Id == "jwt-validation")
+        {
+            stdout.AppendLine("Fase 1 - Usuario autenticado de bajo privilegio (el JWT completo nunca se muestra ni se persiste).");
+            stdout.AppendLine($"Token: [REDACTED_BEARER_TOKEN]  SHA-256: {syntheticJwtFingerprint}...");
+            stdout.AppendLine($"Claims: sub={SyntheticJwtProbeTokenBuilder.GiftCardSubject}; role={SyntheticJwtProbeTokenBuilder.GiftCardRole}; scope={SyntheticJwtProbeTokenBuilder.GiftCardScope}; aud={SyntheticJwtProbeTokenBuilder.ValidAudience}; exp=vigente");
+            stdout.AppendLine($"Permiso requerido por la operación: {SyntheticJwtProbeTokenBuilder.RequiredGiftCardScope}");
+            stdout.AppendLine($"Fase 2 - Petición real: POST {_relativePath} con Authorization: Bearer [REDACTED_BEARER_TOKEN]");
+            stdout.AppendLine("Payload: {\"amount\":25.00,\"currency\":\"USD\",\"recipient\":\"demo-recipient@example.invalid\"}");
+            stdout.AppendLine("Objetivo: comprobar si un Customer sin el scope requerido puede ejecutar la compra privilegiada.");
+        }
         stdout.AppendLine($"HTTP/1.1 {statusCode} {response.ReasonPhrase}");
         foreach (var kvp in gatewayHeaders)
         {
@@ -297,9 +324,9 @@ public sealed class HttpScenarioExecutor : IDemoScenario
             ("swagger-exposure", false) =>
                 $"GET /swagger/index.html devolvió HTTP {statusCode} Not Found en Secure.Api bajo perfil Production.",
             ("jwt-validation", true) =>
-                $"GET /demo/protected con JWT de audiencia no confiable devolvió HTTP {statusCode} (aceptado por ValidateAudience=false).",
+                $"POST /demo/gift-cards/purchase permitió a un Customer sin scope giftcards.purchase crear una compra Stripe sintética (HTTP {statusCode}).",
             ("jwt-validation", false) =>
-                $"GET /demo/protected con JWT de audiencia no confiable devolvió HTTP {statusCode} Unauthorized (InvalidAudience).",
+                $"POST /demo/gift-cards/purchase bloqueó la escalada de privilegios con HTTP {statusCode} Forbidden (MissingRequiredScope).",
             ("secrets-management", true) =>
                 $"GET /demo/secret-status en Vulnerable.Api confirmó lectura insegura desde appsettings.json (secreto redactado).",
             ("secrets-management", false) =>
