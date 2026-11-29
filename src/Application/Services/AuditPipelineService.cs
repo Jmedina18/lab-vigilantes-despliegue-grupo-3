@@ -78,6 +78,7 @@ public sealed class AuditPipelineService
             cancellationToken: cancellationToken);
 
         var eventDto = MapToDto(auditEvent);
+        await TryMirrorAuditLogToArtifactsAsync(eventDto, cancellationToken);
         await _broadcaster.BroadcastAuditEventAsync(eventDto, cancellationToken);
 
         SecurityAlertDto? alertDto = null;
@@ -307,7 +308,62 @@ public sealed class AuditPipelineService
             artifactHashSha256: sha256);
 
         await _auditStore.SaveEvidenceAsync(evidence, cancellationToken);
-        return MapToDto(evidence);
+        var dto = MapToDto(evidence);
+        await TryMirrorEvidenceToArtifactsAsync(dto, cancellationToken);
+        return dto;
+    }
+
+    private static string ResolveArtifactsRoot()
+    {
+        var envRoot = Environment.GetEnvironmentVariable("Artifacts__RootPath");
+        if (!string.IsNullOrWhiteSpace(envRoot))
+        {
+            return envRoot;
+        }
+
+        var current = new DirectoryInfo(AppContext.BaseDirectory);
+        while (current is not null &&
+               !File.Exists(Path.Combine(current.FullName, "VigilantesDelDespliegue.slnx")) &&
+               !Directory.Exists(Path.Combine(current.FullName, "evidence")))
+        {
+            current = current.Parent;
+        }
+
+        return Path.Combine(current?.FullName ?? AppContext.BaseDirectory, "artifacts");
+    }
+
+    private static async Task TryMirrorEvidenceToArtifactsAsync(EvidenceDto evidence, CancellationToken ct)
+    {
+        try
+        {
+            var exportsDir = Path.Combine(ResolveArtifactsRoot(), "exports");
+            Directory.CreateDirectory(exportsDir);
+            var filePath = Path.Combine(exportsDir, $"{evidence.Id}.json");
+            await File.WriteAllBytesAsync(filePath, Encoding.UTF8.GetBytes(evidence.SanitizedPayloadJson), ct);
+        }
+        catch
+        {
+            // Non-fatal mirror write
+        }
+    }
+
+    private async Task TryMirrorAuditLogToArtifactsAsync(AuditEventDto latestEvent, CancellationToken ct)
+    {
+        try
+        {
+            var logsDir = Path.Combine(ResolveArtifactsRoot(), "logs");
+            Directory.CreateDirectory(logsDir);
+            var jsonlLine = JsonSerializer.Serialize(latestEvent) + Environment.NewLine;
+            await File.AppendAllTextAsync(Path.Combine(logsDir, "audit-events.jsonl"), jsonlLine, Encoding.UTF8, ct);
+
+            var allEvents = await QueryEventsAsync(null, ct);
+            var fullJson = JsonSerializer.Serialize(allEvents.OrderBy(e => e.SequenceNumber), PrettyJsonOptions);
+            await File.WriteAllTextAsync(Path.Combine(logsDir, "audit-events.json"), fullJson, Encoding.UTF8, ct);
+        }
+        catch
+        {
+            // Non-fatal mirror write
+        }
     }
 
     public async Task<IReadOnlyList<EvidenceDto>> GetEvidencesAsync(

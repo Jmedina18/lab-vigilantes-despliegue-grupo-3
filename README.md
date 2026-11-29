@@ -403,12 +403,18 @@ if (-not $evList) {
 }
 $ev = $evList[0]
 
-# 2. Descargar el JSON sanitizado como .\evidence.json y también en formato CSV con curl.exe
-curl.exe -s -o .\evidence.json "http://127.0.0.1:5080/api/v1/evidence/$($ev.id)/download"
-curl.exe -s -o .\evidence.csv  "http://127.0.0.1:5080/api/v1/evidence/$($ev.id)/download?format=csv"
+# 2. Crear carpetas artifacts/exports y artifacts/logs y descargar los archivos ahí con curl.exe
+New-Item -ItemType Directory -Force -Path .\artifacts\exports, .\artifacts\logs | Out-Null
+$jsonPath = ".\artifacts\exports\$($ev.id).json"
+$csvPath  = ".\artifacts\exports\$($ev.id).csv"
+curl.exe -s -o $jsonPath "http://127.0.0.1:5080/api/v1/evidence/$($ev.id)/download"
+curl.exe -s -o $csvPath  "http://127.0.0.1:5080/api/v1/evidence/$($ev.id)/download?format=csv"
+curl.exe -s -o .\artifacts\logs\audit-events.json "http://127.0.0.1:5080/api/v1/audit/events/download?format=json"
+curl.exe -s -o .\artifacts\logs\audit-events.csv  "http://127.0.0.1:5080/api/v1/audit/events/download?format=csv"
 
 # 3. Verificar el hash SHA-256 con Get-FileHash y compararlo con el hash de PostgreSQL
-Get-FileHash .\evidence.json -Algorithm SHA256
+Write-Host "Archivos guardados en: $jsonPath, $csvPath y .\artifacts\logs\" -ForegroundColor Green
+Get-FileHash $jsonPath -Algorithm SHA256
 Write-Host "SHA-256 esperado en PostgreSQL: $($ev.artifactHashSha256.ToUpper())" -ForegroundColor Cyan
 ```
 

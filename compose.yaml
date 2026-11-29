@@ -72,8 +72,9 @@ services:
       - CloudEmulator__BaseUrl=http://cloud-emulator:8080
       - CloudEmulator__ServiceIdentity=${CLOUD_EMULATOR_SERVICE_IDENTITY:-SYNTHETIC_CLOUD_EMULATOR_IDENTITY_FOR_CLASSROOM_ONLY}
       - ChecklistVerification__ReportPath=/app/artifacts/checklist/latest.json
+      - Artifacts__RootPath=/app/artifacts
     volumes:
-      - ./artifacts:/app/artifacts:ro
+      - ./artifacts:/app/artifacts
     depends_on:
       postgres-audit:
         condition: service_healthy
@@ -193,7 +194,7 @@ services:
       - Secrets__StripeKey=${DEMO_STRIPE_SECRET:-sk_test_FAKE_FOR_CLASSROOM_ONLY}
       - Backup__StoragePath=/app/data/backups
     volumes:
-      - cloud_backup_storage:/app/data/backups
+      - ./artifacts/backups:/app/data/backups
     healthcheck:
       test: ["CMD", "dotnet", "CloudEmulator.Api.dll", "--healthcheck"]
       interval: 5s

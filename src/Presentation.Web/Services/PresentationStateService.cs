@@ -257,9 +257,19 @@ public sealed class PresentationStateService
         }
 
         var client = _httpClientFactory.CreateClient("ControlPlaneApi");
-        LastChecklistVerificationReport = await client.GetFromJsonAsync<ChecklistVerificationReportDto>(
+        using var reportResponse = await client.GetAsync(
             "/api/v1/checklist/verification-report",
             cancellationToken);
+        if (!reportResponse.IsSuccessStatusCode)
+        {
+            var body = await reportResponse.Content.ReadAsStringAsync(cancellationToken);
+            throw new InvalidOperationException(
+                $"No fue posible leer artifacts/checklist/latest.json: HTTP {(int)reportResponse.StatusCode}. {body}");
+        }
+
+        LastChecklistVerificationReport = await reportResponse.Content.ReadFromJsonAsync<ChecklistVerificationReportDto>(
+            cancellationToken: cancellationToken)
+            ?? throw new InvalidOperationException("La API devolvió un reporte de checklist vacío.");
 
         using var response = await client.PostAsync(
             "/api/v1/checklist/apply-verification",

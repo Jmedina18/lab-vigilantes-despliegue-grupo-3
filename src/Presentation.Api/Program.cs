@@ -191,6 +191,28 @@ app.MapPost("/api/v1/cloud/backups", async (
         configuration["CloudEmulator:ServiceIdentity"] ?? "SYNTHETIC_CLOUD_EMULATOR_IDENTITY_FOR_CLASSROOM_ONLY");
     using var response = await client.SendAsync(request, ct);
     var body = await response.Content.ReadAsStringAsync(ct);
+
+    if (response.IsSuccessStatusCode)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var fileName = doc.RootElement.TryGetProperty("fileName", out var fn) && !string.IsNullOrWhiteSpace(fn.GetString())
+                ? fn.GetString()!
+                : $"control-plane-{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}.json";
+            var artifactsRoot = configuration["Artifacts:RootPath"] ?? Path.Combine(Directory.GetCurrentDirectory(), "artifacts");
+            var backupsDir = Path.Combine(artifactsRoot, "backups");
+            Directory.CreateDirectory(backupsDir);
+            var prettySnapshot = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
+            await File.WriteAllTextAsync(Path.Combine(backupsDir, fileName), prettySnapshot, Encoding.UTF8, ct);
+            await File.WriteAllTextAsync(Path.Combine(backupsDir, Path.ChangeExtension(fileName, ".metadata.json")), body, Encoding.UTF8, ct);
+        }
+        catch
+        {
+            // Non-fatal mirror write to host artifacts/backups
+        }
+    }
+
     return Results.Content(body, response.Content.Headers.ContentType?.ToString() ?? "application/json", statusCode: (int)response.StatusCode);
 });
 
@@ -341,19 +363,60 @@ app.MapGet("/api/v1/checklist", async (AuditPipelineService auditPipeline, Cance
     return Results.Ok(items);
 });
 
-static async Task<ChecklistVerificationReportDto?> ReadChecklistVerificationReportAsync(
+static string ResolveChecklistVerificationReportPath(
     IConfiguration configuration,
-    CancellationToken ct)
+    IHostEnvironment hostEnvironment)
 {
     var configuredPath = configuration["ChecklistVerification:ReportPath"]
         ?? "artifacts/checklist/latest.json";
-    var reportPath = Path.GetFullPath(configuredPath);
+
+    if (Path.IsPathRooted(configuredPath))
+    {
+        return Path.GetFullPath(configuredPath);
+    }
+
+    var searchRoots = new List<string>
+    {
+        hostEnvironment.ContentRootPath,
+        Directory.GetCurrentDirectory(),
+        AppContext.BaseDirectory
+    };
+
+    var parent = Directory.GetParent(hostEnvironment.ContentRootPath);
+    while (parent is not null)
+    {
+        searchRoots.Add(parent.FullName);
+        parent = parent.Parent;
+    }
+
+    foreach (var root in searchRoots.Distinct(StringComparer.OrdinalIgnoreCase))
+    {
+        var candidate = Path.GetFullPath(configuredPath, root);
+        if (File.Exists(candidate))
+        {
+            return candidate;
+        }
+    }
+
+    return Path.GetFullPath(configuredPath, hostEnvironment.ContentRootPath);
+}
+
+static async Task<ChecklistVerificationReportDto?> ReadChecklistVerificationReportAsync(
+    IConfiguration configuration,
+    IHostEnvironment hostEnvironment,
+    CancellationToken ct)
+{
+    var reportPath = ResolveChecklistVerificationReportPath(configuration, hostEnvironment);
     if (!File.Exists(reportPath))
     {
         return null;
     }
 
-    await using var stream = File.OpenRead(reportPath);
+    await using var stream = new FileStream(
+        reportPath,
+        FileMode.Open,
+        FileAccess.Read,
+        FileShare.ReadWrite | FileShare.Delete);
     return await JsonSerializer.DeserializeAsync<ChecklistVerificationReportDto>(
         stream,
         new JsonSerializerOptions(JsonSerializerDefaults.Web),
@@ -369,13 +432,15 @@ static bool IsValidChecklistVerificationReport(ChecklistVerificationReportDto re
 
 app.MapGet("/api/v1/checklist/verification-report", async (
     IConfiguration configuration,
+    IHostEnvironment hostEnvironment,
     CancellationToken ct) =>
 {
-    var report = await ReadChecklistVerificationReportAsync(configuration, ct);
+    var reportPath = ResolveChecklistVerificationReportPath(configuration, hostEnvironment);
+    var report = await ReadChecklistVerificationReportAsync(configuration, hostEnvironment, ct);
     return report is null
         ? Results.Problem(
             title: "No existe un reporte de verificación.",
-            detail: "Ejecute scripts/verify-production-checklist.ps1 y vuelva a consultar.",
+            detail: $"Ejecute scripts/verify-production-checklist.ps1 y vuelva a consultar. Ruta buscada: {reportPath}",
             statusCode: StatusCodes.Status404NotFound,
             type: "https://demo.local/problems/checklist-report-not-found")
         : IsValidChecklistVerificationReport(report)
@@ -390,6 +455,7 @@ app.MapGet("/api/v1/checklist/verification-report", async (
 app.MapPost("/api/v1/checklist/apply-verification", async (
     HttpContext httpContext,
     IConfiguration configuration,
+    IHostEnvironment hostEnvironment,
     AuditPipelineService auditPipeline,
     CancellationToken ct) =>
 {
@@ -398,12 +464,13 @@ app.MapPost("/api/v1/checklist/apply-verification", async (
         return forbidden!;
     }
 
-    var report = await ReadChecklistVerificationReportAsync(configuration, ct);
+    var reportPath = ResolveChecklistVerificationReportPath(configuration, hostEnvironment);
+    var report = await ReadChecklistVerificationReportAsync(configuration, hostEnvironment, ct);
     if (report is null)
     {
         return Results.Problem(
             title: "No existe un reporte de verificación.",
-            detail: "Ejecute scripts/verify-production-checklist.ps1 antes de aplicar el checklist.",
+            detail: $"Ejecute scripts/verify-production-checklist.ps1 antes de aplicar el checklist. Ruta buscada: {reportPath}",
             statusCode: StatusCodes.Status404NotFound,
             type: "https://demo.local/problems/checklist-report-not-found");
     }
