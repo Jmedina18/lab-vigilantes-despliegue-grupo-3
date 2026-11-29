@@ -267,6 +267,10 @@ curl.exe -i http://127.0.0.1:5100/health/ready
 curl.exe -i http://127.0.0.1:5101/demo/error
 curl.exe -i http://127.0.0.1:5102/demo/error
 
+# MOD-03 — Análisis de topología y exposición de puertos en la configuración del laboratorio
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"docker-exposed-ports\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5100/api/v1/executions
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"docker-exposed-ports\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5100/api/v1/executions
+
 # MOD-04 — Swagger en Production
 curl.exe -i http://127.0.0.1:5101/swagger/index.html
 curl.exe -i http://127.0.0.1:5102/swagger/index.html
@@ -274,10 +278,6 @@ curl.exe -i http://127.0.0.1:5102/swagger/index.html
 # MOD-05 — Cada bloque ejecuta 6 solicitudes HTTP reales consecutivas
 1..6 | ForEach-Object { Write-Host "`n--- Vulnerable $_/6 ---"; curl.exe -i http://127.0.0.1:5101/demo/rate-limit }
 1..6 | ForEach-Object { Write-Host "`n--- Secure $_/6 ---"; curl.exe -i http://127.0.0.1:5102/demo/rate-limit }
-
-# MOD-03 — Análisis de topología y exposición de puertos en la configuración del laboratorio
-curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"docker-exposed-ports\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5100/api/v1/executions
-curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"docker-exposed-ports\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5100/api/v1/executions
 
 # MOD-06 — Escalada funcional con JWT válido y compra Stripe sintética
 # Vulnerable omite el scope y crea la compra (201); Secure exige giftcards.purchase (403).
@@ -292,6 +292,24 @@ curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":
 curl.exe -i http://127.0.0.1:5101/demo/secret-status
 curl.exe -i http://127.0.0.1:5102/demo/secret-status
 curl.exe -i -H "X-Lab-Service-Identity: SYNTHETIC_CLOUD_EMULATOR_IDENTITY_FOR_CLASSROOM_ONLY" http://127.0.0.1:5103/v1/secrets/stripe-key/metadata
+
+# MOD-09 — Pipeline CI/CD: tag mutable y permisos amplios vs. SHA pinning y mínimo privilegio
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"cicd-pipeline-gate\",\"mode\":\"Vulnerable\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5100/api/v1/executions
+curl.exe --% -i -H "Content-Type: application/json" --data-raw "{\"scenarioId\":\"cicd-pipeline-gate\",\"mode\":\"Secure\",\"presentationSessionId\":\"11111111-1111-1111-1111-111111111111\"}" http://127.0.0.1:5100/api/v1/executions
+
+# MOD-10 — Checklist de salida a producción (ejecución manual desde la raíz del repositorio)
+# Entrar a la carpeta del reporte y crear latest.json antes de ejecutar el verificador
+New-Item -ItemType Directory -Force -Path ".\artifacts\checklist" | Out-Null
+Push-Location ".\artifacts\checklist"
+'{}' | Set-Content -Path ".\latest.json" -Encoding UTF8
+Pop-Location
+
+# Ejecutar los 10 controles locales; el script reemplaza latest.json con el reporte real
+./scripts/verify-production-checklist.ps1 -Mode Local
+
+# Consultar el reporte y aplicar sus estados PASS/FAIL en el frontend
+curl.exe -i http://127.0.0.1:5100/api/v1/checklist/verification-report
+curl.exe -i -X POST http://127.0.0.1:5100/api/v1/checklist/apply-verification
 ```
 
 Para los demás escenarios de configuración, artefactos y auditoría utiliza los mismos `POST /api/v1/executions` de la sección 9.3, sustituyendo `http://127.0.0.1:5080` por `http://127.0.0.1:5100`.
